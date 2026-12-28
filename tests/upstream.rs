@@ -727,6 +727,18 @@ fn combining_mark_across_soft_wrap_damages_base_row() {
 }
 
 #[test]
+fn word_selection_clamps_stale_coordinates_after_resize() {
+    let mut s = Screen::new(80, 24);
+    s.resize(8, 3);
+    for pos in [0, 8, 16, 80 * 24 - 1, usize::MAX] {
+        let (a, b) = s.unit(pos, 2);
+        assert!(a <= b && b < 24);
+        s.select_absolute(Some((a, b)), false);
+        assert_eq!(s.selected(), "");
+    }
+}
+
+#[test]
 fn custom_tab_stop_preserves_default_stops() {
     for (input, col) in [
         ("\x1b[1;30H\x1b[g\r\t", 8),

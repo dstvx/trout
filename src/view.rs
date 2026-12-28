@@ -875,6 +875,8 @@ impl Screen {
     }
     /// Expand a click within a logical line. Decode each history row only once.
     pub fn unit(&self, i: usize, clicks: u8) -> (usize, usize) {
+        // A queued click can outlive its grid after resize or eviction.
+        let i = i.min((self.history_len() + self.rows) * self.cols - 1);
         if clicks < 2 {
             return (i, i);
         }
