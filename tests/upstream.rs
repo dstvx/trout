@@ -739,6 +739,33 @@ fn combining_mark_across_soft_wrap_damages_base_row() {
 }
 
 #[test]
+fn text_area_cell_and_grid_size_queries() {
+    let query = b"\x1b[14t\x1b[16t\x1b[18t\x1b[14;2t\x1b[?16t";
+    let ui = trout::appearance();
+    for cut in 0..=query.len() {
+        let mut p = Parser::new();
+        let mut s = Screen::new(81, 24);
+        for (width, height) in [(81, 24), (12, 5)] {
+            s.resize(width, height);
+            p.advance(&mut s, &query[..cut]);
+            p.advance(&mut s, &query[cut..]);
+            assert_eq!(
+                s.replies,
+                format!(
+                    "\x1b[4;{};{}t\x1b[6;{};{}t\x1b[8;{height};{width}t",
+                    height * ui.pitch,
+                    width * ui.width,
+                    ui.pitch,
+                    ui.width
+                )
+                .as_bytes()
+            );
+            s.replies.clear();
+        }
+    }
+}
+
+#[test]
 fn word_selection_clamps_stale_coordinates_after_resize() {
     let mut s = Screen::new(80, 24);
     s.resize(8, 3);

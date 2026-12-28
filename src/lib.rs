@@ -1505,6 +1505,18 @@ impl Screen {
             }
             's' => self.save_position(),
             'u' => self.restore_position(),
+            // Report the text grid, excluding padding, in the same
+            // units as the PTY. Only answer single-parameter queries.
+            't' if matches!(a, 14 | 16 | 18) && params.single() => {
+                let ui = appearance();
+                let (kind, rows, cols) = match a {
+                    14 => (4, h * ui.pitch, w * ui.width),
+                    16 => (6, ui.pitch, ui.width),
+                    _ => (8, h, w),
+                };
+                self.replies
+                    .extend(format!("\x1b[{kind};{rows};{cols}t").bytes());
+            }
             'n' if a == 5 => self.replies.extend(b"\x1b[0n"),
             'n' if a == 6 => self.replies.extend(
                 format!("\x1b[{};{}R", y.saturating_sub(self.base_row()) + 1, x + 1).bytes(),

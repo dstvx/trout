@@ -9,6 +9,9 @@ pub(crate) struct Params {
     joins: u32,
 }
 impl Params {
+    pub(super) fn single(&self) -> bool {
+        self.last == 0
+    }
     pub fn iter(&self) -> impl Iterator<Item = &[u16]> {
         let mut i = 0;
         std::iter::from_fn(move || {
