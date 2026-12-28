@@ -645,11 +645,23 @@ impl Screen {
 
         false
     }
+    fn break_wrap(&mut self, y: usize) {
+        let p = self.physical(y);
+        self.lines[p].0 &= !Extent::WRAP;
+    }
     fn scroll(&mut self, top: usize, down: bool, count: usize) {
         if top >= self.bottom {
             return;
         }
         let n = count.min(self.bottom - top);
+        // A wrap joins adjacent rows. Only rows moved together retain
+        // that relationship. An upward autowrap joins the new blank row.
+        if top != 0 {
+            self.break_wrap(top - 1);
+        }
+        if down && top + n < self.bottom {
+            self.break_wrap(self.bottom - n - 1);
+        }
         self.move_prompt(top, down, n);
         // Render.Ring.stationary: a retained row keeps its physical slot.
         if top == 0 && self.bottom == self.rows {
@@ -728,6 +740,8 @@ impl Screen {
         let n = n.min(w - x);
         let p = self.physical(y);
         let e = &mut self.lines[p];
+        // Shifting a row displaces the right edge that owned its wrap.
+        e.0 &= !Extent::WRAP;
         if e.end() > x {
             e.set(if insert {
                 (e.end() + n).min(w)
@@ -1216,10 +1230,11 @@ impl Screen {
                 self.lf()
             }
             b'M' => {
-                self.pending = false;
                 if self.y == self.top {
+                    // RI at the margin scrolls in place, like SD.
                     self.scroll(self.top, true, 1)
                 } else {
+                    self.pending = false;
                     self.y = self.y.saturating_sub(1)
                 }
             }
@@ -1439,10 +1454,18 @@ impl Screen {
             'X' => self.erase(y, x, (x + n).min(w)),
             '@' | 'P' => self.shift(action == '@', n),
             'L' | 'M' if (self.top..self.bottom).contains(&y) => {
+                if action == 'M' {
+                    self.break_wrap(self.bottom - 1);
+                }
                 self.scroll(y, action == 'L', n);
                 self.goto(0, y);
             }
-            'S' | 'T' => self.scroll(self.top, action == 'T', n),
+            'S' | 'T' => {
+                if action == 'S' {
+                    self.break_wrap(self.bottom - 1);
+                }
+                self.scroll(self.top, action == 'T', n)
+            }
             'r' => {
                 let end = if b == 0 { h } else { b };
                 if n < end && end <= h {

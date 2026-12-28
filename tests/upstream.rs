@@ -519,3 +519,41 @@ fn vertical_motion_respects_directional_scroll_margins() {
         }
     }
 }
+
+#[test]
+fn shifting_cells_breaks_displaced_wrap() {
+    for (command, first) in [("P", "acd"), ("@", "a bc")] {
+        let mut s = Screen::new(4, 4);
+        Parser::new().advance(&mut s, format!("abcdef\x1b[1;2H\x1b[{command}").as_bytes());
+        s.select(Some((0, 7)));
+        assert_eq!(s.selected(), format!("{first}\nef"));
+        s.resize(10, 4);
+        assert_eq!(row(&s, 0), first);
+        assert_eq!(row(&s, 1), "ef");
+    }
+}
+
+#[test]
+fn shifted_rows_keep_only_internal_wraps() {
+    for (cmd, expected) in [
+        ("1;1H\x1b[L", "abcdefghi"),
+        ("2;1H\x1b[L", "abc\n\ndefghi"),
+        ("2;1H\x1b[M", "abc\nghi"),
+        ("2;3r\x1b[2;1H\x1b[T", "abc\n\ndef"),
+        ("2;3r\x1b[2;1H\x1b[S", "abc\nghi"),
+    ] {
+        let mut s = Screen::new(3, 5);
+        Parser::new().advance(&mut s, format!("abcdefghi\x1b[{cmd}").as_bytes());
+        s.select(Some((0, 14)));
+        assert_eq!(s.selected(), expected, "{cmd:?}");
+    }
+}
+
+#[test]
+fn reverse_index_preserves_pending_wrap_at_margin() {
+    for (y, next, x) in [(1, 1, 3), (2, 3, 1), (3, 2, 3), (5, 4, 3)] {
+        let mut s = Screen::new(4, 5);
+        Parser::new().advance(&mut s, format!("\x1b[2;4r\x1b[{y};1Habcd\x1bMX").as_bytes());
+        assert_eq!((s.x, s.y), (x, next - 1));
+    }
+}
