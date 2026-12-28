@@ -521,6 +521,44 @@ fn vertical_motion_respects_directional_scroll_margins() {
 }
 
 #[test]
+fn erase_above_clears_through_cursor_on_second_line() {
+    let mut s = Screen::new(6, 3);
+    Parser::new().advance(&mut s, b"first\r\nsecond\r\nthird\x1b[2;3H\x1b[1J");
+    assert_eq!(row(&s, 0), "");
+    assert_eq!(row(&s, 1), "   ond");
+    assert_eq!(row(&s, 2), "third");
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn partial_scroll_preserves_scrollback_position() {
+    let mut s = Screen::new(6, 4);
+    let mut parser = Parser::new();
+    parser.advance(&mut s, b"first\r\n2\r\n3\r\n4\r\n5\r\n6");
+    s.browse(2);
+    let history = s.history_len();
+    parser.advance(&mut s, b"\x1b[2;3r\x1b[3;1H\n\x1b[99S");
+    assert_eq!((s.history_len(), s.offset()), (history, 2));
+    assert_eq!(s.view_row(0)[0].ch, 'f');
+    assert_eq!(row(&s, 3), "6");
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn ten_scalar_emoji_preserves_width_and_copy() {
+    let input = "👨🏻‍❤️‍💋‍👨🏻Z";
+    for split in 0..=input.len() {
+        let mut s = Screen::new(8, 2);
+        let mut parser = Parser::new();
+        parser.advance(&mut s, &input.as_bytes()[..split]);
+        parser.advance(&mut s, &input.as_bytes()[split..]);
+        assert_eq!(s.x, 3, "split {split}");
+        s.select(Some((0, 2)));
+        assert_eq!(s.selected(), input, "split {split}");
+    }
+}
+
+#[test]
 fn application_modes_cross_screen_switches() {
     for mode in [47, 1047, 1049] {
         for mouse in [1000, 1002, 1003] {
@@ -607,6 +645,29 @@ fn shifted_rows_keep_only_internal_wraps() {
     }
 }
 
+#[test]
+fn repeated_widening_preserves_saved_cursor_at_wrap() {
+    for text in ["AAA|", "ab界"] {
+        for alt in [false, true] {
+            let mut s = Screen::new(4, 4);
+            let mut p = Parser::new();
+            p.advance(&mut s, format!("abc\r\n{text}\x1b7").as_bytes());
+            if alt {
+                p.advance(&mut s, b"\x1b[?1049happ");
+            }
+            for cols in [5, 6, 9] {
+                s.resize(cols, 4);
+            }
+            if alt {
+                p.advance(&mut s, b"\x1b[?1049l");
+            }
+            assert_eq!((s.x, s.y, s.wrap_pending()), (4, 1, false));
+            p.advance(&mut s, b"\x1b[H\x1b8X");
+            assert_eq!(s.row(1)[4].ch, 'X');
+        }
+    }
+}
+
 #[cfg(feature = "links")]
 #[test]
 fn stale_hyperlink_coordinates_after_resize() {
@@ -675,6 +736,36 @@ fn reverse_index_preserves_pending_wrap_at_margin() {
         let mut s = Screen::new(4, 5);
         Parser::new().advance(&mut s, format!("\x1b[2;4r\x1b[{y};1Habcd\x1bMX").as_bytes());
         assert_eq!((s.x, s.y), (x, next - 1));
+    }
+}
+
+#[test]
+fn block_copy_is_direction_independent() {
+    let mut s = Screen::new(4, 4);
+    Parser::new().advance(&mut s, b"abcd\r\nefgh\r\nijkl");
+    for (l, r, expected) in [
+        (3, 3, "d\nh\nl"),
+        (1, 3, "bcd\nfgh\njkl"),
+        (0, 0, "a\ne\ni"),
+    ] {
+        for endpoints in [(l, 8 + r), (8 + r, l), (r, 8 + l), (8 + l, r)] {
+            s.select_absolute(Some(endpoints), true);
+            assert_eq!(s.selected(), expected);
+        }
+    }
+}
+
+#[test]
+fn wrapped_spaces_and_blank_lines_survive_copy() {
+    for cols in 3..=11 {
+        let mut s = Screen::new(cols, 10);
+        Parser::new().advance(&mut s, b"ab   cd  ef\r\n\r\nend");
+        s.select(Some((0, cols * 10 - 1)));
+        assert_eq!(s.selected(), "ab   cd  ef\n\nend");
+        s.select_absolute(Some(s.unit(2, 3)), false);
+        assert_eq!(s.selected(), "ab   cd  ef");
+        s.resize(7, 10);
+        assert_eq!(s.selected(), "ab   cd  ef");
     }
 }
 
@@ -777,6 +868,49 @@ fn word_selection_clamps_stale_coordinates_after_resize() {
     }
 }
 
+#[cfg(feature = "history")]
+#[test]
+fn scroll_up_and_resize_preserve_browsed_output() {
+    let mut s = Screen::new(10, 3);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"one\r\ntwo\r\n$ \x1b[2S\x1b[2A");
+    assert_eq!(s.history_len(), 2);
+    s.browse(2);
+    for (w, h) in [(10, 6), (4, 4), (12, 8)] {
+        s.resize(w, h);
+        assert!(s.offset() <= s.history_len());
+        s.select_absolute(Some((0, usize::MAX)), false);
+        assert_eq!(s.selected(), "one\ntwo\n$ ");
+    }
+}
+
+#[test]
+fn deleting_leading_wide_characters_preserves_cell_pairs() {
+    for n in [1, 2, 3, 65535] {
+        let mut s = Screen::new(8, 2);
+        Parser::new().advance(&mut s, format!("界界ab\r\x1b[{n}P").as_bytes());
+        let mut tail = false;
+        for c in s.row(0) {
+            assert_eq!(c.ch == '\0', tail);
+            tail = c.wide;
+        }
+        assert!(!tail);
+    }
+}
+
+#[test]
+fn cursor_follows_text_on_narrowing() {
+    let mut s = Screen::new(20, 5);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"$ ls\r\nABCDEFGHIJKLMNOPQRST\x1b[2;6H\x1b7");
+    for w in [12, 7, 6, 20] {
+        s.resize(w, 5);
+        assert_eq!(s.row(s.y)[s.x].ch, 'F');
+        p.advance(&mut s, b"\x1b[H\x1b8");
+        assert_eq!(s.row(s.y)[s.x].ch, 'F');
+    }
+}
+
 #[test]
 fn custom_tab_stop_preserves_default_stops() {
     for (input, col) in [
@@ -789,4 +923,23 @@ fn custom_tab_stop_preserves_default_stops() {
         Parser::new().advance(&mut s, input.as_bytes());
         assert_eq!(s.x, col);
     }
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn reflow_preserves_saved_cursor_when_rows_below_overflow() {
+    let mut s = Screen::new(92, 23);
+    let mut p = Parser::new();
+    for _ in 0..12 {
+        p.advance(&mut s, &[b'a'; 89]);
+        p.advance(&mut s, b"\r\n");
+    }
+    p.advance(
+        &mut s,
+        b"\r\n---\r\n$ input\r\n---\r\nstatus\x1b[15;3H\x1b7",
+    );
+    s.resize(88, 23);
+    assert_eq!(s.row(s.y)[s.x].ch, 'i');
+    p.advance(&mut s, b"\x1b[H\x1b8");
+    assert_eq!(s.row(s.y)[s.x].ch, 'i');
 }
