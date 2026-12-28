@@ -950,21 +950,21 @@ impl Screen {
         } else {
             ch.width().unwrap_or(0)
         };
-        // A selector after an automatic wrap still belongs to the
-        // last base on the preceding row. Preserve the current cursor.
-        if self.x == 0
-            && !self.pending
-            && self.y > 0
-            && matches!(ch, '\u{fe0e}' | '\u{fe0f}')
-            && self.lines[self.physical(self.y - 1)].wrapped()
-        {
-            let y = self.y;
-            self.y -= 1;
-            self.x = self.cols - 1;
-            self.pending = true;
-            self.print(ch);
-            self.goto(0, y);
-            return;
+        // At the start of a continuation, attach marks to the last
+        // written cell, skipping any gap left by a wide glyph wrapping.
+        if width == 0 && !ch.is_control() && self.x == 0 && !self.pending && self.y > 0 {
+            let prev = self.lines[self.physical(self.y - 1)];
+            if prev.wrapped() && prev.end() != 0 {
+                let y = self.y;
+                self.y -= 1;
+                self.x = prev.end().min(self.cols - 1);
+                self.pending = prev.end() >= self.cols;
+                self.print(ch);
+                self.x = 0;
+                self.y = y;
+                self.pending = false;
+                return;
+            }
         }
         if (width == 0 || Self::emoji(ch) || Self::complex(ch)) && (self.x > 0 || self.pending) {
             let mut x = if self.pending { self.x } else { self.x - 1 };

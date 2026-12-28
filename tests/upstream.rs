@@ -705,6 +705,28 @@ fn split_tab_in_scrollback() {
 }
 
 #[test]
+fn combining_mark_across_soft_wrap_damages_base_row() {
+    for (text, col) in [("abcdefghij", 7), ("abcdef界ij", 6), ("abcdefg界", 6)] {
+        for cut in 0..=2 {
+            let mut s = Screen::new(8, 3);
+            let mut p = Parser::new();
+            p.advance(&mut s, text.as_bytes());
+            p.advance(&mut s, b"\r");
+            s.dirty.fill(false);
+            let acute = "\u{301}".as_bytes();
+            p.advance(&mut s, &acute[..cut]);
+            p.advance(&mut s, &acute[cut..]);
+            assert_eq!(s.row(0)[col].mark, '\u{301}', "{text}");
+            assert_eq!(s.dirty, [true, false, false]);
+            assert_eq!((s.x, s.y, s.wrap_pending()), (0, 1, false));
+        }
+    }
+    let mut s = Screen::new(8, 3);
+    Parser::new().advance(&mut s, "abcdefgh\r\n\u{301}".as_bytes());
+    assert_eq!(s.row(0)[7].mark, '\0');
+}
+
+#[test]
 fn custom_tab_stop_preserves_default_stops() {
     for (input, col) in [
         ("\x1b[1;30H\x1b[g\r\t", 8),
