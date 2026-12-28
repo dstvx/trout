@@ -486,3 +486,36 @@ fn long_scaled_grapheme() {
     s.select(Some((0, 5)));
     assert_eq!(s.selected(), "👨‍👩‍👧‍👦A");
 }
+
+// Stop at the margin in the direction of motion unless already past it.
+#[test]
+fn vertical_motion_respects_directional_scroll_margins() {
+    for action in ['A', 'B', 'e', 'E', 'F'] {
+        for (from, up, down) in [(2, 1, 7), (3, 3, 7), (5, 3, 7), (7, 3, 7), (9, 3, 10)] {
+            let row = if matches!(action, 'A' | 'F') {
+                up
+            } else {
+                down
+            };
+            let col = if matches!(action, 'E' | 'F') { 1 } else { 4 };
+            let setup = format!("\x1b[3;7r\x1b[{from};4H");
+            for input in [
+                format!("\x1b[65535{action}"),
+                format!("\x1b[3{action}\x1b[5{action}"),
+            ] {
+                for split in 0..=input.len() {
+                    let mut screen = Screen::new(8, 10);
+                    let mut parser = Parser::new();
+                    parser.advance(&mut screen, setup.as_bytes());
+                    parser.advance(&mut screen, &input.as_bytes()[..split]);
+                    parser.advance(&mut screen, &input.as_bytes()[split..]);
+                    assert_eq!(
+                        (screen.x + 1, screen.y + 1),
+                        (col, row),
+                        "{from} {input:?} split {split}"
+                    );
+                }
+            }
+        }
+    }
+}

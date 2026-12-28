@@ -744,8 +744,7 @@ fn short(s: &mut Screen, bytes: &[u8]) -> Option<usize> {
                 end += n + 3;
             }
             match op {
-                b'A' => s.goto(s.x, s.y.saturating_sub(count)),
-                b'B' => s.goto(s.x, s.y.saturating_add(count)),
+                b'A' | b'B' => s.vertical(s.x, count, op == b'B'),
                 b'C' => s.goto(s.x.saturating_add(count), s.y),
                 _ => s.goto(s.x.saturating_sub(count), s.y),
             }

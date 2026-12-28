@@ -693,6 +693,23 @@ impl Screen {
             self.y = (self.y + 1).min(self.rows - 1)
         }
     }
+    // Relative motion stops at the margin ahead unless already beyond it.
+    // Both batched and fragmented CSI input must use the same bounds.
+    fn vertical(&mut self, x: usize, count: usize, down: bool) {
+        let y = self.y;
+        let row = if down {
+            let end = if y >= self.bottom {
+                self.rows
+            } else {
+                self.bottom
+            };
+            y.saturating_add(count).min(end - 1)
+        } else {
+            y.saturating_sub(count)
+                .max(if y < self.top { 0 } else { self.top })
+        };
+        self.goto(x, row);
+    }
     fn goto(&mut self, x: usize, y: usize) {
         self.x = x.min(self.cols - 1);
         self.y = if self.modes.vt.relative {
@@ -1321,12 +1338,10 @@ impl Screen {
                 3 => self.clear_tabs(),
                 _ => (),
             },
-            'A' => self.goto(x, y.saturating_sub(n)),
-            'B' | 'e' => self.goto(x, y + n),
+            'A' | 'F' => self.vertical(if action == 'F' { 0 } else { x }, n, false),
+            'B' | 'e' | 'E' => self.vertical(if action == 'E' { 0 } else { x }, n, true),
             'C' | 'a' => self.goto(x + n, y),
             'D' => self.goto(x.saturating_sub(n), y),
-            'E' => self.goto(0, y + n),
-            'F' => self.goto(0, y.saturating_sub(n)),
             'I' if !self.pending => self.tab(n, false),
             'b' => {
                 if let Some((ch, mark)) = self.last_graphic {
