@@ -41,14 +41,17 @@ fn spawn(cmd: &mut Command) -> bool {
     }
 }
 fn token(s: &str) -> Option<&str> {
-    let v = s
-        .trim_start_matches(['(', '[', '{'])
-        .trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    let mut v = v;
-    for (l, r) in [('(', ')'), ('[', ']'), ('{', '}')] {
-        for _ in 0..v.matches(r).count().saturating_sub(v.matches(l).count()) {
-            v = v.strip_suffix(r).unwrap_or(v)
+    let mut v = s.trim_start_matches(['(', '[', '{']);
+    // Delimiters can be nested in any order around a wrapped URL.
+    let mut excess = [('(', ')'), ('[', ']'), ('{', '}')]
+        .map(|(l, r)| (r, v.matches(r).count().saturating_sub(v.matches(l).count())));
+    while let Some(c) = v.chars().next_back() {
+        if let Some((_, n)) = excess.iter_mut().find(|(r, n)| c == *r && *n != 0) {
+            *n -= 1;
+        } else if !".,;:!?".contains(c) {
+            break;
         }
+        v = &v[..v.len() - c.len_utf8()];
     }
     (is_url(v)
         || v.contains('.') && file_position(v).1.is_some() && !v.contains("://")
@@ -92,13 +95,15 @@ pub fn visible(s: &Screen) -> Vec<Target> {
     let first = base / s.cols;
     let mut push = |i: usize, c: char| {
         if c.is_whitespace() || "<>\"'`".contains(c) {
-            if let Some(v) = token(&text) {
+            if text.len() <= 4096
+                && let Some(v) = token(&text)
+            {
                 let start = v.as_ptr() as usize - text.as_ptr() as usize;
                 add(pos[start], pos[start + v.len() - 1], v);
             }
             text.clear();
             pos.clear();
-        } else if text.len() < 4096 {
+        } else if text.len() <= 4096 {
             text.push(c);
             pos.resize(text.len(), i - base);
         }
@@ -267,4 +272,30 @@ fn file_position(s: &str) -> (&str, Option<u32>) {
 fn line_numbers_are_data() {
     assert_eq!(file_position("src/main.rs:23:5"), ("src/main.rs", Some(23)));
     assert_eq!(file_position("src/a:!"), ("src/a:!", None));
+}
+
+#[test]
+fn wrapped_hint_delimiters_and_limits() {
+    for data in [
+        "[https://a.org/x]",
+        "([https://a.org/x])",
+        "([https://a.org/x.])!",
+        "\x1b[31m1\x1b[m https://a.org/x",
+    ] {
+        let mut s = Screen::new(8, 6);
+        trout::Parser::new().advance(&mut s, format!("{data}\r\nnext").as_bytes());
+        let list = visible(&s);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].value, "https://a.org/x");
+        assert_eq!(at(&s, 3, 0).unwrap().value, list[0].value);
+    }
+    let mut s = Screen::new(100, 50);
+    trout::Parser::new().advance(
+        &mut s,
+        format!("https://a.org/{} https://b.org", "a".repeat(4096)).as_bytes(),
+    );
+    let list = visible(&s);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].value, "https://b.org");
+    assert!(at(&s, 3, 0).is_none());
 }
