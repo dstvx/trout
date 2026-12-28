@@ -607,6 +607,18 @@ fn shifted_rows_keep_only_internal_wraps() {
     }
 }
 
+#[cfg(feature = "links")]
+#[test]
+fn stale_hyperlink_coordinates_after_resize() {
+    let mut s = Screen::new(8, 4);
+    Parser::new().advance(&mut s, b"\x1b]8;;https://example.org\x07abc\x1b]8;;\x07");
+    s.resize(5, 2);
+    assert_eq!(s.link_at(0, 0), Some("https://example.org"));
+    for (x, y) in [(0, 2), (7, 3), (5, 0), (usize::MAX, usize::MAX)] {
+        assert_eq!(s.link_at(x, y), None);
+    }
+}
+
 #[test]
 fn paste_normalizes_line_endings_without_empty_frames() {
     for b in [false, true] {

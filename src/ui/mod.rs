@@ -114,7 +114,7 @@ pub struct Ui {
     plan: Option<Box<trout::QueryPlan>>,
     complete: bool,
     targets: Vec<targets::Target>,
-    hover: Option<(usize, usize)>,
+    hover: Option<(usize, usize, u16)>,
     hover_grid: Option<(usize, usize, usize)>,
     shown: Vec<(usize, Vec<char>)>,
     notice: Option<(Instant, String)>,
@@ -201,7 +201,7 @@ impl Ui {
             && self.hover_grid == Some(grid)
             && self
                 .hover
-                .is_some_and(|(a, b)| (a..=b).contains(&(cy * s.cols + cx)))
+                .is_some_and(|(a, b, _)| (a..=b).contains(&(cy * s.cols + cx)))
         {
             return false;
         }
@@ -212,6 +212,7 @@ impl Ui {
             targets::at(s, col as usize / ui.width, row as usize / ui.pitch)
                 .map(|t| (t.start, t.end))
         };
+        let mut group = 0;
         if let Some((a, b)) = next
             && a / s.cols == cy
             && b / s.cols == cy
@@ -221,9 +222,13 @@ impl Ui {
                 .iter()
                 .all(|cell| cell.link == row[cx].link)
             {
+                if s.grouped_link(row[cx].link) {
+                    group = row[cx].link;
+                }
                 self.hover_grid = Some(grid)
             }
         }
+        let next = next.map(|(a, b)| (a, b, group));
         if self.hover == next {
             return false;
         }
@@ -887,7 +892,10 @@ impl Ui {
                 ..Cell::default()
             };
         }
-        if self.hover.is_some_and(|(a, b)| (a..=b).contains(&pos)) {
+        if self
+            .hover
+            .is_some_and(|(a, b, group)| (a..=b).contains(&pos) || (group != 0 && c.link == group))
+        {
             c.underline = true;
             c.fg = 0x91cfff;
         }
@@ -1073,6 +1081,43 @@ mod tests {
         assert_eq!(timeout, -1);
         assert_eq!(s.overlay, (0, 0));
     }
+    #[test]
+    fn osc8_hover_joins_only_matching_explicit_ids_and_urls() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(18, 7);
+        let mut p = Parser::new();
+        for (y, (id, path)) in [
+            ("x", "a"),
+            ("x", "a"),
+            ("y", "a"),
+            ("x", "b"),
+            ("", "a"),
+            ("", "a"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            p.advance(&mut s,format!("\x1b[{};2H\x1b]8;meta=1:id={id};https://example.org/{path}\x07link\x1b]8;;\x07",y+1).as_bytes());
+        }
+        let a = trout::appearance();
+        for (hover, highlighted) in [(0, vec![0, 1]), (2, vec![2]), (3, vec![3]), (4, vec![4])] {
+            assert!(ui.hover(
+                &s,
+                ((a.pad + a.width) as i32, (a.pad + hover * a.pitch) as i32)
+            ));
+            for y in 0..6 {
+                let cell = s.row(y)[1];
+                assert_eq!(
+                    ui.paint(&s, 1, y, cell).fg != cell.fg,
+                    highlighted.contains(&y),
+                    "hover {hover}, row {y}"
+                );
+                assert!(!ui.paint(&s, 0, y, s.row(y)[0]).underline);
+            }
+        }
+        assert_eq!(s.link_at(1, 3), Some("https://example.org/b"));
+    }
+
     #[test]
     fn hints_and_pointer_agree_for_wrapped_url() {
         let mut s = Screen::new(12, 5);

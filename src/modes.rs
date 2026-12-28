@@ -16,7 +16,7 @@ pub(crate) struct Modes {
     #[cfg(feature = "kitty-keyboard")]
     stack: Vec<u16>,
     #[cfg(feature = "links")]
-    links: Vec<String>,
+    links: Vec<(Box<str>, Box<str>)>,
     #[cfg(feature = "links")]
     pub link: u16,
 }
@@ -92,7 +92,7 @@ impl Screen {
         };
         let m = &mut self.modes;
         m.link = 0;
-        let Some((_, url)) = std::str::from_utf8(rest)
+        let Some((params, url)) = std::str::from_utf8(rest)
             .ok()
             .and_then(|s| s.split_once(';'))
         else {
@@ -101,19 +101,43 @@ impl Screen {
         if url.is_empty() || url.len() > 2048 || url.chars().any(char::is_control) {
             return;
         }
-        if let Some(i) = m.links.iter().position(|v| v == url) {
+        // An OSC 8 id may be reused for different destinations. Intern
+        // the pair, keeping the per-cell index and existing entry cap.
+        let id = params
+            .split(':')
+            .find_map(|v| v.strip_prefix("id="))
+            .filter(|v| v.len() <= 256 && !v.chars().any(char::is_control))
+            .unwrap_or("");
+        if let Some(i) = m
+            .links
+            .iter()
+            .position(|(u, key)| &**u == url && &**key == id)
+        {
             m.link = i as u16 + 1
         } else if m.links.len() < 256 {
-            m.links.push(url.into());
+            m.links.push((url.into(), id.into()));
             m.link = m.links.len() as u16
         }
     }
     #[cfg(feature = "links")]
     pub fn link_at(&self, x: usize, y: usize) -> Option<&str> {
+        if x >= self.cols || y >= self.rows {
+            return None;
+        }
         let id = self.view_row(y).get(x)?.link;
         self.modes
             .links
             .get(id.checked_sub(1)? as usize)
-            .map(String::as_str)
+            .map(|(url, _)| &**url)
+    }
+
+    #[cfg(feature = "links")]
+    pub fn grouped_link(&self, link: u16) -> bool {
+        link != 0
+            && self
+                .modes
+                .links
+                .get(usize::from(link - 1))
+                .is_some_and(|(_, id)| !id.is_empty())
     }
 }
