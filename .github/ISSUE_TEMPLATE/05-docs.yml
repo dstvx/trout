@@ -1,0 +1,19 @@
+name: Documentation correction
+description: Flag missing, inaccurate or confusing instructions.
+title: "[Docs] "
+labels: [documentation]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page or command
+      placeholder: man 5 trout.conf · Appearance
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: What needs correcting?
+      description: Quote the relevant line and explain the issue. Suggested wording is welcome.
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a new capability or an improvement to an existing workflow.
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Describe one real workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How should Trout behave?
+      description: Give a small example of a command, interaction or setting and its expected result.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: How should people enable it?
+      options:
+        - Default behavior
+        - Configuration option
+        - Optional build feature
+        - No preference
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or references
+      description: Include any relevant protocol, application or existing workaround.

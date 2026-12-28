@@ -1,0 +1,37 @@
+name: Collaborator request
+description: Request contributor access or nominate someone for owner review.
+title: "[Access] "
+labels: ["collaborator request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only collaborators can open pull requests. While the repository is private, an existing member can nominate someone with their permission.
+        The owner reviews each request and sends invitations separately.
+  - type: input
+    id: account
+    attributes:
+      label: GitHub username
+      description: Use the account name only. Do not include email addresses, credentials or invitation links.
+      placeholder: octocat
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed contribution
+      description: Describe the first change and why repository access is needed. Link a related issue if available.
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Related work
+      description: An optional link to a relevant patch, project or discussion.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission
+      options:
+        - label: I am requesting access for myself or have permission to nominate this person.
+          required: true

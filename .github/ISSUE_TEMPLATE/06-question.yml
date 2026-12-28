@@ -1,0 +1,17 @@
+name: Usage question
+description: Get help building, configuring or using Trout.
+title: "[Question] "
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to do?
+      description: Include what you have tried and where you need help.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant setup
+      description: Share your version, build flags or a small configuration excerpt. Remove sensitive information first.

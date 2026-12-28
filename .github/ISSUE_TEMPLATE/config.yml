@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Build options
+    url: https://github.com/dstvx/trout/blob/main/docs/features.md
+    about: Check which features are compiled into each preset.
+  - name: Configuration reference
+    url: https://github.com/dstvx/trout/blob/main/docs/config-v1.md
+    about: Look up settings, defaults and key bindings.

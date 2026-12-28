@@ -1,0 +1,44 @@
+name: Bug report
+description: Report incorrect behavior, broken input or a rendering problem.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Terminal output or scrollback
+        - Fonts, colors or images
+        - Keyboard, mouse or clipboard
+        - Wayland, scaling or window behavior
+        - Settings or shell integration
+        - Build or installation
+        - Other or unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a fresh window. Include the shortest safe command that shows the problem.
+      placeholder: |
+        1. Print a command that wraps onto a second line.
+        2. Narrow the window, then restore its width.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: If this used to work, include the last working version. Crop private details from screenshots.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Include the output of trout --version, distribution and Wayland compositor.
+      placeholder: Trout 0.1.0 · Gentoo · Sway · composite · 125% scale
+    validations:
+      required: true

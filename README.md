@@ -12,7 +12,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/features.md">Build options</a> ·
   <a href="docs/config-v1.md">Configuration</a> ·
-  <a href="#performance">Performance</a>
+  <a href="#performance">Performance</a> ·
+  <a href="https://github.com/dstvx/trout/issues/new/choose">Open an issue</a>
 </p>
 
 Trout draws text on the CPU and lets your Wayland compositor assemble the window. One executable supports both compositor-assisted rendering and plain shared memory. Neither renderer needs a separate Trout daemon.

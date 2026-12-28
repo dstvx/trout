@@ -1,0 +1,40 @@
+name: Performance issue
+description: Report slow startup, input lag, excessive memory use or high CPU usage.
+title: "[Performance] "
+labels: [performance]
+body:
+  - type: dropdown
+    id: metric
+    attributes:
+      label: What changed?
+      options:
+        - Startup time
+        - Input or display latency
+        - Memory use
+        - CPU usage or power draw
+        - Text or image throughput
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload
+      description: Describe the command or application, window size and how long it ran. Use sample data instead of private logs.
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: Observation or measurements
+      description: Include units, measurement tool and a comparison if available. For memory, distinguish RSS from PSS.
+      placeholder: Idle PSS rose from 2 MiB to 8 MiB after clearing a large image.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Include trout --version, CPU, distribution, compositor and renderer if known.
+    validations:
+      required: true

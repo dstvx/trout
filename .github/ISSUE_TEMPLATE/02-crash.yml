@@ -1,0 +1,38 @@
+name: Crash or hang
+description: Report an unexpected exit, startup failure or frozen window.
+title: "[Crash] "
+labels: [bug, crash]
+body:
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: What happened?
+      options:
+        - Failed to start
+        - Exited unexpectedly
+        - Froze or stopped responding
+        - Closed during resize, suspend or resume
+    validations:
+      required: true
+  - type: textarea
+    id: trigger
+    attributes:
+      label: What triggered it?
+      description: Include your last action, how often it happens and whether the shell or other windows still respond.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Include trout --version, distribution, compositor and renderer if known.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics
+      description: |
+        From another terminal, run `TROUT_DIAGNOSTICS=json trout` and reproduce the problem.
+        Paste relevant stderr or the exit status if available. Omit secrets, private paths and session contents. Do not attach core dumps.
+      render: text
