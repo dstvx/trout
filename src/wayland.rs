@@ -76,7 +76,8 @@ pub struct Window {
     actions: Vec<Action>,
     pointer: (i32, i32),
     anchor: Option<usize>,
-    held: Option<u8>,
+    // Bit per button whose press was delivered to the application.
+    held: u8,
     pub size: (u32, u32),
     pending: (u32, u32),
     configured: bool,
@@ -918,11 +919,8 @@ unsafe extern "C" fn dispatch(
                     return 0;
                 }
                 1 => {
+                    w.actions.push(Action::PointerLeave(w.pointer));
                     w.pointer = (-1, -1);
-                    w.anchor = None;
-                    #[cfg(feature = "history")]
-                    w.gesture.bar.release();
-                    w.held = None;
                     return 0;
                 }
                 2 => {
@@ -1200,7 +1198,7 @@ impl Window {
             actions: vec![],
             pointer: (0, 0),
             anchor: None,
-            held: None,
+            held: 0,
             size: (
                 (800 + 2 * trout::appearance().pad) as u32,
                 (24 * trout::appearance().pitch + 2 * trout::appearance().pad) as u32,

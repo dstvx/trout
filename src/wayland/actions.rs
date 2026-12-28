@@ -12,6 +12,7 @@ pub(super) enum Action {
     Page(isize),
     Input,
     Leave,
+    PointerLeave((i32, i32)),
     #[cfg(feature = "clipboard")]
     Copy(u32),
     #[cfg(feature = "clipboard")]
@@ -63,6 +64,18 @@ impl Gesture {
         }
         changed
     }
+}
+fn grid_cell(s: &Screen, px: i32, py: i32) -> Option<(usize, usize)> {
+    let ui = trout::appearance();
+    let x = (px as usize).checked_sub(ui.pad)? / ui.width;
+    let y = (py as usize).checked_sub(ui.pad)? / ui.pitch;
+    (x < s.cols && y < s.rows).then_some((x, y))
+}
+fn clamped_cell(s: &Screen, px: i32, py: i32) -> (usize, usize) {
+    let ui = trout::appearance();
+    let x = (px.max(0) as usize).saturating_sub(ui.pad) / ui.width;
+    let y = (py.max(0) as usize).saturating_sub(ui.pad) / ui.pitch;
+    (x.min(s.cols - 1), y.min(s.rows - 1))
 }
 impl Window {
     pub fn resize_grid(&mut self, s: &mut Screen, w: usize, h: usize) {
@@ -283,8 +296,25 @@ impl Window {
     }
     pub fn actions(&mut self, s: &mut Screen) -> bool {
         let mut changed = false;
+        if s.mouse == 0 || !s.sgr_mouse {
+            self.held = 0;
+        }
         let mut actions = self.actions.drain(..).peekable();
         while let Some(action) = actions.next() {
+            // Process leave in event order, even when a press was queued
+            // during this same dispatch and the compositor ends the grab.
+            if let Action::PointerLeave((px, py)) = action {
+                let (x, y) = clamped_cell(s, px, py);
+                while self.held != 0 {
+                    let b = self.held.trailing_zeros();
+                    self.held &= self.held - 1;
+                    self.input
+                        .extend(format!("\x1b[<{b};{};{}m", x + 1, y + 1).bytes());
+                }
+                self.anchor = None;
+                self.gesture = Gesture::default();
+                continue;
+            }
             if matches!(action, Action::Leave) {
                 self.anchor = None;
                 self.gesture = Gesture::default();
@@ -305,10 +335,9 @@ impl Window {
             match action {
                 #[cfg(all(feature = "links", feature = "clipboard"))]
                 Action::Link(px, py, serial, _shift) => {
-                    let x = (px - trout::appearance().pad as i32).max(0) as usize
-                        / trout::appearance().width;
-                    let y = (py - trout::appearance().pad as i32).max(0) as usize
-                        / trout::appearance().pitch;
+                    let Some((x, y)) = grid_cell(s, px, py) else {
+                        continue;
+                    };
                     #[cfg(feature = "desktop")]
                     self.ui.click(s, x, y, serial, _shift);
                     #[cfg(not(feature = "desktop"))]
@@ -333,7 +362,7 @@ impl Window {
                     self.gesture.time = time;
                     self.gesture.alt = alt;
                 }
-                Action::Leave => unreachable!(),
+                Action::Leave | Action::PointerLeave(_) => unreachable!(),
                 Action::Input => {
                     self.gesture.previous = None;
                     changed |= dismiss(&mut self.anchor, s)
@@ -355,12 +384,8 @@ impl Window {
                     }
                 }
                 Action::Pointer(px, py, event, shift) => {
-                    let x = ((px - trout::appearance().pad as i32).max(0) as usize
-                        / trout::appearance().width)
-                        .min(s.cols - 1);
-                    let y = ((py - trout::appearance().pad as i32).max(0) as usize
-                        / trout::appearance().pitch)
-                        .min(s.rows - 1);
+                    let cell = grid_cell(s, px, py);
+                    let (x, y) = cell.unwrap_or_else(|| clamped_cell(s, px, py));
                     let i = s.view_base() + y * s.cols + x;
                     let g = &mut self.gesture;
                     #[cfg(feature = "history")]
@@ -370,7 +395,7 @@ impl Window {
                     if !dragging
                         && s.mouse == 0
                         && self.anchor.is_none()
-                        && self.held.is_none()
+                        && self.held == 0
                         && matches!(event, Mouse::Move)
                         && matches!(actions.peek(),Some(Action::Pointer(_,_,Mouse::Move,m)) if *m==shift)
                     {
@@ -389,17 +414,31 @@ impl Window {
                     }
                     let dragging = self.anchor.is_some()
                         && matches!(event, Mouse::Move | Mouse::Button(0, false));
-                    if s.mouse != 0 && s.sgr_mouse && !shift && !dragging {
+                    let owned = match event {
+                        Mouse::Button(b, false) => self.held & (1 << b) != 0,
+                        Mouse::Move => self.held != 0,
+                        _ => false,
+                    };
+                    if cell.is_none() && !dragging && !owned && !matches!(event, Mouse::Wheel(_)) {
+                        continue;
+                    }
+                    if owned || (s.mouse != 0 && s.sgr_mouse && !shift && !dragging) {
                         let (code, end) = match event {
                             Mouse::Wheel(up) => (if up { 64 } else { 65 }, 'M'),
                             Mouse::Button(b, down) => {
-                                self.held = down.then_some(b);
+                                if down {
+                                    self.held |= 1 << b;
+                                } else if owned {
+                                    self.held &= !(1 << b);
+                                } else {
+                                    continue;
+                                }
                                 (b, if down { 'M' } else { 'm' })
                             }
                             Mouse::Move
-                                if s.mouse == 1003 || (s.mouse == 1002 && self.held.is_some()) =>
+                                if s.mouse == 1003 || (s.mouse == 1002 && self.held != 0) =>
                             {
-                                (32 + self.held.unwrap_or(3), 'M')
+                                (32 + self.held.trailing_zeros().min(3) as u8, 'M')
                             }
                             _ => continue,
                         };
@@ -798,4 +837,82 @@ fn application_receives_motion_and_wheel_barriers() {
         w.input,
         b"\x1b[<35;1;1M\x1b[<35;2;1M\x1b[<64;2;1M\x1b[<64;3;1M"
     );
+}
+
+#[test]
+fn sgr_drag_tracks_buttons_across_modifier_changes() {
+    let mut w = Window::new();
+    let mut s = Screen::new(8, 3);
+    trout::Parser::new().advance(&mut s, b"\x1b[?1006;1002h");
+    for (event, shift) in [
+        (Mouse::Button(0, false), false),
+        (Mouse::Button(0, true), false),
+        (Mouse::Button(2, true), false),
+        (Mouse::Button(2, false), false),
+        (Mouse::Move, false),
+        (Mouse::Button(0, false), true),
+        (Mouse::Move, false),
+    ] {
+        w.actions.push(Action::Pointer(4, 4, event, shift));
+    }
+    w.actions(&mut s);
+    assert_eq!(
+        String::from_utf8(w.input).unwrap(),
+        "\x1b[<0;1;1M\x1b[<2;1;1M\x1b[<2;1;1m\x1b[<32;1;1M\x1b[<0;1;1m"
+    );
+}
+
+#[test]
+fn mouse_padding_ignores_presses_but_finishes_drags() {
+    let mut w = Window::new();
+    let mut s = Screen::new(8, 3);
+    trout::Parser::new().advance(&mut s, b"\x1b[?1006;1003h");
+    for (x, y) in [(0, 4), (4, 0), (84, 4), (4, 64)] {
+        for e in [Mouse::Move, Mouse::Button(0, true), Mouse::Button(0, false)] {
+            w.actions.push(Action::Pointer(x, y, e, false));
+        }
+    }
+    w.actions
+        .push(Action::Pointer(14, 4, Mouse::Button(0, true), false));
+    w.actions
+        .push(Action::Pointer(-3, 4, Mouse::Button(0, false), false));
+    w.actions(&mut s);
+    assert_eq!(w.input, b"\x1b[<0;2;1M\x1b[<0;1;1m");
+}
+
+#[test]
+fn triple_drag_over_empty_line() {
+    let mut w = Window::new();
+    let mut s = Screen::new(8, 3);
+    trout::Parser::new().advance(&mut s, b"one\r\n\r\nthree");
+    for t in [10, 20, 30] {
+        w.actions.push(Action::Stamp(1, t, false));
+        w.actions
+            .push(Action::Pointer(4, 4, Mouse::Button(0, true), false));
+        if t < 30 {
+            w.actions
+                .push(Action::Pointer(4, 4, Mouse::Button(0, false), false));
+        }
+    }
+    w.actions.push(Action::Pointer(4, 24, Mouse::Move, false));
+    w.actions(&mut s);
+    assert_eq!(s.selected(), "one");
+    w.actions
+        .push(Action::Pointer(4, 44, Mouse::Button(0, false), false));
+    w.actions(&mut s);
+    assert_eq!(s.selected(), "one\n\nthree");
+}
+
+#[test]
+fn pointer_leave_completes_queued_drag_once() {
+    let mut w = Window::new();
+    let mut s = Screen::new(8, 3);
+    trout::Parser::new().advance(&mut s, b"\x1b[?1006;1002h");
+    w.actions
+        .push(Action::Pointer(4, 4, Mouse::Button(0, true), false));
+    w.actions.push(Action::PointerLeave((14, 4)));
+    w.actions
+        .push(Action::Pointer(14, 4, Mouse::Button(0, false), false));
+    w.actions(&mut s);
+    assert_eq!(w.input, b"\x1b[<0;1;1M\x1b[<0;2;1m");
 }
