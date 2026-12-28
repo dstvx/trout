@@ -1174,7 +1174,12 @@ impl Screen {
             8 => self.goto(self.x.saturating_sub(1), self.y),
             9 => self.horizontal_tab(),
             14 | 15 => self.modes.vt.charset.bank = usize::from(b == 14),
-            10..=12 => self.lf(),
+            10..=12 => {
+                if self.newline_mode() {
+                    self.x = 0;
+                }
+                self.lf()
+            }
             13 => self.goto(0, self.y),
             _ => (),
         }
@@ -1186,6 +1191,7 @@ impl Screen {
         self.saved = (0, 0);
         self.modes.vt.relative = false;
         self.modes.vt.insert = false;
+        self.modes.vt.newline = false;
         self.modes.vt.charset = Default::default();
         self.modes.vt.saved = Default::default();
         self.wrap = true;
@@ -1251,7 +1257,17 @@ impl Screen {
             _ => (),
         }
     }
-    fn query_mode(&mut self, mode: u16) {
+    fn query_mode(&mut self, mode: u16, private: bool) {
+        if !private {
+            let status = match mode {
+                4 => 2 - u8::from(self.modes.vt.insert),
+                20 => 2 - u8::from(self.newline_mode()),
+                _ => 0,
+            };
+            self.replies
+                .extend(format!("\x1b[{mode};{status}$y").bytes());
+            return;
+        }
         let enabled = match mode {
             1 => self.application,
             6 => self.modes.vt.relative,
@@ -1353,8 +1369,12 @@ impl Screen {
         let (x, y, w, h) = (self.x, self.y, self.cols, self.rows);
         match action {
             'h' | 'l' => {
-                if params.iter().any(|p| p == [4]) {
-                    self.modes.vt.insert = action == 'h'
+                for p in params.iter() {
+                    match p {
+                        [4] => self.modes.vt.insert = action == 'h',
+                        [20] => self.modes.vt.newline = action == 'h',
+                        _ => (),
+                    }
                 }
             }
             'g' => match a {

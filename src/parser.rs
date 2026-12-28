@@ -498,7 +498,9 @@ impl Parser {
                         b'<'..=b'?' if !self.started => self.private = b,
                         b'!' if !self.started => self.state = SoftReset,
                         b' ' if self.private == 0 && p.last == 0 => self.state = CursorStyle,
-                        b'$' if self.private == b'?' && p.last == 0 => self.state = ModeQuery,
+                        b'$' if matches!(self.private, 0 | b'?') && p.last == 0 => {
+                            self.state = ModeQuery
+                        }
                         b'0'..=b'9' => {
                             let n = &mut p.values[p.last];
                             *n = n.saturating_mul(10).saturating_add((b - b'0').into());
@@ -520,7 +522,7 @@ impl Parser {
                 }
                 ModeQuery => {
                     if b == b'p' {
-                        s.query_mode(self.params.values[0]);
+                        s.query_mode(self.params.values[0], self.private == b'?');
                     }
                     self.state = if (0x40..=0x7e).contains(&b) {
                         Ground

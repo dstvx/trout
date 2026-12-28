@@ -37,6 +37,7 @@ pub(super) struct Saved {
 pub(super) struct Vt {
     pub(super) relative: bool,
     pub(super) insert: bool,
+    pub(super) newline: bool,
     pub(super) charset: Charset,
     pub(super) saved: Saved,
     pub(super) alternate_save: Option<Box<((usize, usize), bool, Saved)>>,
@@ -45,6 +46,9 @@ pub(super) struct Vt {
 }
 
 impl Screen {
+    pub fn newline_mode(&self) -> bool {
+        self.modes.vt.newline
+    }
     pub(super) fn intermediate(&mut self, prefix: u8, b: u8) {
         match (prefix, b) {
             (b'(' | b')', b'A' | b'B' | b'0') => {

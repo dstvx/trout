@@ -578,6 +578,7 @@ impl Screen {
         self.sgr_mouse = from.sgr_mouse;
         self.bracketed = from.bracketed;
         self.modes.vt.insert = from.modes.vt.insert;
+        self.modes.vt.newline = from.newline_mode();
         self.modes.focus = from.modes.focus;
         self.modes.sync = from.modes.sync;
     }

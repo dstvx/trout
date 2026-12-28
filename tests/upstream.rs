@@ -593,6 +593,35 @@ fn shifted_rows_keep_only_internal_wraps() {
 }
 
 #[test]
+fn newline_mode_distinguishes_line_feed_from_index() {
+    for (op, x) in [
+        ("\n", 0),
+        ("\x0b", 0),
+        ("\x0c", 0),
+        ("\x1bD", 3),
+        ("\x1bE", 0),
+    ] {
+        let input = format!("\x1b[4;20h\x1b[4$p\x1b[20$p\x1b[?1049habc{op}");
+        for cut in 0..=input.len() {
+            let mut s = Screen::new(4, 3);
+            let mut p = Parser::new();
+            p.advance(&mut s, &input.as_bytes()[..cut]);
+            p.advance(&mut s, &input.as_bytes()[cut..]);
+            assert_eq!((s.x, s.y), (x, 1));
+            p.advance(
+                &mut s,
+                b"\x1b[?1049l\x1b[4;20l\x1b[20$p\x1b[4$p\x1b[999$pabc\n",
+            );
+            assert_eq!((s.x, s.y), (3, 1));
+            assert_eq!(
+                s.replies,
+                b"\x1b[4;1$y\x1b[20;1$y\x1b[20;2$y\x1b[4;2$y\x1b[999;0$y"
+            );
+        }
+    }
+}
+
+#[test]
 fn reverse_index_preserves_pending_wrap_at_margin() {
     for (y, next, x) in [(1, 1, 3), (2, 3, 1), (3, 2, 3), (5, 4, 3)] {
         let mut s = Screen::new(4, 5);

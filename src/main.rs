@@ -1132,6 +1132,7 @@ fn run(
                             reclaim = Some(std::time::Instant::now());
                         }
                         win.application = screen.application;
+                        win.keyboard.newline = screen.newline_mode();
                         #[cfg(feature = "kitty-keyboard")]
                         {
                             win.keyboard.flags = screen.keyboard_flags();

@@ -8,6 +8,7 @@ pub struct Keyboard {
     pub flags: u16,
     pub state: Option<xkb::State>,
     pub pending_map: Option<Vec<u8>>,
+    pub newline: bool,
     pub delay: i32,
     pub rate: i32,
     pub repeat: Option<(u32, Instant)>,
@@ -21,6 +22,7 @@ impl Keyboard {
             flags: 0,
             state: None,
             pending_map: None,
+            newline: false,
             delay: 500,
             rate: 25,
             repeat: None,
@@ -112,6 +114,9 @@ impl Keyboard {
             + 4 * u8::from(active(c"Control"));
         if let Some(sequence) = special(sym, application, modifier) {
             out.extend(sequence.bytes());
+            if self.newline && sequence.ends_with('\r') {
+                out.push(b'\n');
+            }
             return;
         }
         let mut buf = [0; 128];
@@ -269,6 +274,20 @@ fn international_layouts_and_replacement_failure() {
             bytes.clear();
             k.press(key, false, &mut bytes, true);
             assert_eq!(bytes, expected.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn newline_mode_return_and_keypad_enter() {
+    let mut k = Keyboard::new();
+    k.state = Some(xkb::State::us());
+    for key in [28, 96] {
+        for newline in [false, true] {
+            k.newline = newline;
+            let mut out = vec![];
+            k.press(key, false, &mut out, true);
+            assert_eq!(out, if newline { b"\r\n".as_slice() } else { b"\r" });
         }
     }
 }
