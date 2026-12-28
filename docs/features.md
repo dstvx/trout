@@ -36,6 +36,16 @@ PNG decoding uses libpng, compressed image transfers use zlib and notifications 
 - `make stage-product PREFIX=/usr DESTDIR="$PWD/target/stage"` stages the binary, manuals, desktop files, notices and terminfo. Install ncurses tools for `tic`.
 - Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-0.1.0.ebuild) and [Exherbo](../packaging/exherbo/trout-0.1.0.exheres-0) recipes use the local source archive.
 
+## Keeping packages current
+
+After changing the version in Cargo.toml, run `cargo check` to refresh Cargo.lock and `make sync-packaging` to update the Arch version, Gentoo and Exherbo filenames, recipe links and feature matrix. Review the changes before committing. Python 3.11 or later is required.
+
+- `make check-packaging` checks those files, CLI options and documented configuration keys without building Trout.
+- `make verify` tests the installed product and feature combinations after `cargo fetch --locked`. The source distro recipes inherit the product feature list and apply local overrides. Their package managers control optimization and stripping.
+- `bash tools/reproduce.sh` compares two offline builds and checks the packaged executables. The bundle in `target/packages/` includes SHA256SUMS.
+
+CI runs metadata checks for documentation changes and adds native, package and diagnostic tests for code changes. A manual run or a tag matching `v<version>` saves the x86-64 bundle as a workflow artifact. Verify the entire run passed before distributing it. No release is published automatically.
+
 ## Feature matrix
 
 `make features` prints the effective selections, including overrides, with Python 3.11 or newer. A dash means disabled. The final column lists direct dependencies. Flags absent from every preset include experimental optimizations. Enabling all of them is intended for testing.

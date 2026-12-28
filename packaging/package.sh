@@ -28,7 +28,7 @@ Priority: optional
 Maintainer: Local builder <builder@localhost.invalid>
 Installed-Size: $(( (size+1023)/1024 ))
 Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libwayland-client0, libxkbcommon0, libfontconfig1, libpng16-16t64 | libpng16-16, zlib1g
-Recommends: fonts-dejavu-core, xdg-utils
+Recommends: fonts-dejavu-core, xdg-utils, libglib2.0-0t64 | libglib2.0-0, libharfbuzz0b
 Description: Native Wayland terminal with compositor-assisted rendering
  Includes Trout terminfo and a sample configuration.
 END
@@ -47,29 +47,24 @@ END
     fi
     ;;
 arch)
-    arch=$(uname -m)
+    # Share the local Arch recipe's dependency and license declarations.
+    source packaging/arch/PKGBUILD
     cd "$root"
     cat >.PKGINFO <<END
-pkgname = trout
-pkgbase = trout
-pkgver = $version-1
-pkgdesc = Native Wayland terminal with compositor-assisted rendering
+pkgname = $pkgname
+pkgbase = $pkgname
+pkgver = $version-$pkgrel
+pkgdesc = $pkgdesc
 builddate = $SOURCE_DATE_EPOCH
 packager = Local builder
 size = $size
-arch = $arch
-license = Apache-2.0
-depend = glibc
-depend = gcc-libs
-depend = wayland
-depend = libxkbcommon
-depend = fontconfig
-depend = libpng
-depend = zlib
-optdepend = xdg-utils: open links
+arch = $(uname -m)
 END
+    printf 'license = %s\n' "${license[@]}" >>.PKGINFO
+    printf 'depend = %s\n' "${depends[@]}" >>.PKGINFO
+    printf 'optdepend = %s\n' "${optdepends[@]}" >>.PKGINFO
     tar --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" --sort=name -cf - .PKGINFO usr |
-        zstd -q -T1 -o "$out/trout-$version-1-$arch.pkg.tar.zst" -f
+        zstd -q -T1 -o "$out/trout-$version-$pkgrel-$(uname -m).pkg.tar.zst" -f
     ;;
 *) exit 2 ;;
 esac

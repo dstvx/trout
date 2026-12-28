@@ -2,7 +2,7 @@
 EAPI=8
 DESCRIPTION="Native Wayland terminal with optional inline images"
 SRC_URI="${P}.tar.gz"
-RESTRICT="fetch mirror bindist"
+RESTRICT="fetch mirror"
 LICENSE="Apache-2.0"
 SLOT="0"
 KEYWORDS="~amd64 ~arm64"
@@ -11,18 +11,21 @@ BDEPEND="|| ( dev-lang/rust dev-lang/rust-bin ) dev-libs/wayland dev-libs/waylan
     virtual/pkgconfig sys-libs/ncurses"
 DEPEND="dev-libs/wayland x11-libs/libxkbcommon shaping? ( media-libs/harfbuzz ) color-emoji? ( media-libs/harfbuzz[cairo] x11-libs/cairo )"
 RDEPEND="${DEPEND} media-libs/fontconfig media-libs/libpng sys-libs/zlib
-    dev-libs/glib x11-misc/xdg-utils
-    shaping? ( media-libs/harfbuzz ) color-emoji? ( media-libs/harfbuzz[cairo] x11-libs/cairo )"
+    dev-libs/glib x11-misc/xdg-utils"
 
 pkg_nofetch() {
     einfo "Run make dist in the Trout checkout and place ${P}.tar.gz in ${DISTDIR}."
 }
 src_configure() {
     export CARGO_HOME="${T}/cargo"
-    export TROUT_FEATURES="fractional-scale graphemes desktop symbols blink fontconfig compose history clipboard fallback kitty-keyboard links shared-glyphs compact-shm gradient-cursor bold-font wallpaper command-notify"
+    export TROUT_PRESET=product TROUT_DISABLE_FEATURES="" TROUT_EXTRA_FEATURES=""
     local flag
     for flag in cold-history idle-buffers repeat-sync frame-channel dmabuf images ime shaping color-emoji notifications ; do
-        if use "${flag}" ; then TROUT_FEATURES+=" ${flag}" ; fi
+        if use "${flag}" ; then
+            TROUT_EXTRA_FEATURES+=" ${flag}"
+        else
+            TROUT_DISABLE_FEATURES+=" ${flag}"
+        fi
     done
     export CARGO_FLAGS=--frozen
     export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1

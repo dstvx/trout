@@ -5,6 +5,8 @@ TROUT_FEATURES ?= fractional-scale graphemes desktop symbols compact-shm blink f
 TROUT_PRODUCT_IMAGES ?= images
 TROUT_PRODUCT_BLEND ?= blend-cache
 TROUT_RELR ?= no
+TROUT_PRESET ?= regular
+TROUT_DISABLE_FEATURES ?=
 TROUT_EXTRA_FEATURES ?=
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
@@ -14,7 +16,8 @@ MANDIR ?= $(PREFIX)/share/man
 TROUT_PROFILE ?= release
 CARGO_TARGET_DIR ?= target
 OUT_DIR_RELEASE ?= $(CARGO_TARGET_DIR)/$(if $(CARGO_BUILD_TARGET),$(CARGO_BUILD_TARGET)/)$(TROUT_PROFILE)
-build_flags = $(CARGO_FLAGS) --no-default-features --features "$(strip $(TROUT_FEATURES) $(TROUT_EXTRA_FEATURES))" --target-dir "$(CARGO_TARGET_DIR)"
+selected_features = $(if $(filter product,$(TROUT_PRESET)),$(product_features),$(TROUT_FEATURES))
+build_flags = $(CARGO_FLAGS) --no-default-features --features "$(strip $(filter-out $(TROUT_DISABLE_FEATURES),$(selected_features)) $(TROUT_EXTRA_FEATURES))" --target-dir "$(CARGO_TARGET_DIR)"
 
 .PHONY: all check check-live install
 all:
@@ -41,10 +44,17 @@ product-small:
 		CARGO_FLAGS="$(CARGO_FLAGS) -Zbuild-std=std,panic_abort -Zbuild-std-features=backtrace,backtrace-trace-only"
 
 # Build both renderers into one executable. Keep packaging overrides intact.
-.PHONY: product install-product
+.PHONY: product install-product check-product
 product_features = $(TROUT_FEATURES) $(TROUT_PRODUCT_IMAGES) $(TROUT_PRODUCT_BLEND) $(if $(filter fontconfig,$(TROUT_FEATURES)),font-cache) shared-glyphs mono-advance fast-spawn lazy-xkb late-font gradient-cursor bold-font wallpaper command-notify
-product install-product:
-	TROUT_RELR="$(TROUT_RELR)" $(MAKE) $(if $(filter install-product,$@),install,all) TROUT_PROFILE=product TROUT_FEATURES="$(product_features)"
+product install-product check-product:
+	TROUT_RELR="$(TROUT_RELR)" $(MAKE) $(if $(filter product,$@),all,$(subst -product,,$@)) TROUT_PROFILE=product TROUT_PRESET=product
+
+.PHONY: sync-packaging check-packaging
+sync-packaging:
+	python3 tools/check_package.py --write
+
+check-packaging:
+	python3 tools/check_package.py
 
 .PHONY: install-desktop
 install-desktop:
@@ -79,4 +89,4 @@ verify:
 
 .PHONY: features
 features:
-	@python3 tools/features.py "$(strip $(TROUT_FEATURES))" "$(strip $(product_features))" "$(strip $(TROUT_EXTRA_FEATURES))"
+	@python3 tools/features.py "$(strip $(filter-out $(TROUT_DISABLE_FEATURES),$(TROUT_FEATURES)))" "$(strip $(filter-out $(TROUT_DISABLE_FEATURES),$(product_features)))" "$(strip $(TROUT_EXTRA_FEATURES))"

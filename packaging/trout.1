@@ -3,6 +3,8 @@
 trout \- Wayland terminal with compositor-assisted rendering
 .SH SYNOPSIS
 .B trout
+.RB [ --app-id " ID" ]
+.RB [ --drawer " GEOMETRY" ]
 .RB [ --renderer " composite|shm" ]
 .RB [ --gradient-cursor ]
 .RB [ --font " file" ]
@@ -20,6 +22,17 @@ Open a single terminal and run the specified command, or the user's shell.
 Use -- or -e before the command. Following arguments are passed directly to the command.
 The window closes when the child exits.
 .SH OPTIONS
+.TP
+.BI --app-id " ID"
+Set a nonempty Wayland application ID for compositor rules.
+.TP
+.BI --drawer " PERCENT,LEFT,RIGHT[,PULL_PX[,BORDER:ARGB]]"
+Open a top drawer on compositors supporting the layer shell protocol.
+Set height to 1 through 100 percent of the available height and specify
+left and right margins in pixels (0 through 65535).
+A nonzero PULL_PX caps the height in pixels.
+The optional border takes a pixel width and eight hexadecimal ARGB digits.
+For example, --drawer 40,8,8 opens a drawer with eight-pixel margins.
 .TP
 .B --frame-channel
 Pass a private overlay socket in TROUT_FRAME_FD to a trusted local command.

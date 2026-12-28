@@ -12,25 +12,28 @@ DEPENDENCIES="
         dev-libs/wayland-protocols
         sys-libs/ncurses
         virtual/pkg-config
-
     build+run:
         dev-libs/wayland
         x11-libs/libxkbcommon
+        shaping? ( media-libs/harfbuzz )
+        color-emoji? ( media-libs/harfbuzz x11-libs/cairo )
     run:
         media-libs/fontconfig
         media-libs/libpng
         sys-libs/zlib
         dev-libs/glib:2
-        shaping? ( media-libs/harfbuzz )
-        color-emoji? ( media-libs/harfbuzz x11-libs/cairo )
 "
 src_configure() {
     export CARGO_HOME="${TEMP}/cargo"
     export CARGO_FLAGS=--frozen
-    export TROUT_FEATURES="fractional-scale graphemes desktop symbols blink fontconfig compose history clipboard fallback kitty-keyboard links shared-glyphs compact-shm gradient-cursor bold-font wallpaper command-notify"
+    export TROUT_PRESET=product TROUT_DISABLE_FEATURES="" TROUT_EXTRA_FEATURES=""
     local flag
     for flag in cold-history idle-buffers repeat-sync frame-channel dmabuf images ime shaping color-emoji notifications ; do
-        if option "${flag}" ; then TROUT_FEATURES+=" ${flag}" ; fi
+        if option "${flag}" ; then
+            TROUT_EXTRA_FEATURES+=" ${flag}"
+        else
+            TROUT_DISABLE_FEATURES+=" ${flag}"
+        fi
     done
 }
 src_test() { emake check ; }

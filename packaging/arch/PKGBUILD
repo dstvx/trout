@@ -7,7 +7,7 @@ arch=(x86_64 aarch64)
 license=(Apache-2.0)
 depends=(wayland libxkbcommon fontconfig libpng zlib gcc-libs glibc)
 makedepends=(rust wayland-protocols pkgconf ncurses)
-optdepends=('xdg-utils: open links')
+optdepends=('xdg-utils: open links' 'glib2: command notifications' 'harfbuzz: scaled text shaping')
 source=("$pkgname-$pkgver.tar.gz")
 # Locally generated input. Replace with the published digest before sharing.
 sha256sums=('SKIP')
@@ -17,7 +17,7 @@ build() {
 }
 check() {
     cd "$pkgname-$pkgver"
-    cargo test --frozen --features compact-shm,images,shared-glyphs,gradient-cursor,bold-font,wallpaper,command-notify
+    make check-product CARGO_FLAGS=--frozen
 }
 package() {
     cd "$pkgname-$pkgver"

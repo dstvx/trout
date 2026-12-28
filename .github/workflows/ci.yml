@@ -1,0 +1,161 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 4 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+  TROUT_TEST_SEED: ${{ github.run_id }}
+  TROUT_NIGHTLY: nightly-2026-08-15
+  RUST_VERSION: 1.98.1
+
+jobs:
+  metadata:
+    name: Check / Metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+      diagnose: ${{ steps.scope.outputs.diagnose }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check versions, feature matrix and manuals
+        run: make check-packaging
+      - name: Select checks from the full change set
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          build=true
+          diagnose=true
+          # PR checkouts are merge commits. For a multi-commit push the
+          # shallow checkout may lack the base, so default to all tests.
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then BEFORE=HEAD^1; fi
+          if [[ $GITHUB_REF_TYPE != tag && -n $BEFORE ]] && git rev-parse --verify --quiet "$BEFORE^{commit}" >/dev/null; then
+            if git diff --quiet "$BEFORE" HEAD -- . ':!README.md' ':!docs/**'; then build=false; fi
+            if git diff --quiet "$BEFORE" HEAD -- . ':!README.md' ':!docs/**' ':!packaging/**'; then diagnose=false; fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "diagnose=$diagnose" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Test / Features and installation
+    needs: metadata
+    if: needs.metadata.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    container: rust:trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare stable toolchain
+        run: bash tools/ci-setup.sh verify
+      - name: Test feature combinations, distro options and installed files
+        run: make verify
+
+  native:
+    name: Test / Wayland / ${{ matrix.arch }}
+    needs: metadata
+    if: needs.metadata.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    container: rust:trixie
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare headless Wayland
+        run: bash tools/ci-setup.sh native
+      - name: Restore checked Unicode vectors
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/GraphemeBreakTest-17.txt
+          key: unicode-${{ hashFiles('tools/unicode-check.sh') }}
+      - name: Test Unicode and randomized reflow
+        env:
+          TROUT_TEST_CASES: "4096"
+        run: bash tools/unicode-check.sh
+      - name: Exercise the product on Weston
+        run: |
+          make product CARGO_FLAGS=--frozen
+          bash tools/headless.sh
+
+  diagnostic:
+    name: Analyze / ${{ matrix.label }}
+    needs: metadata
+    if: needs.metadata.outputs.diagnose == 'true'
+    runs-on: ubuntu-24.04
+    container: rust:trixie
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: coverage, label: Branch coverage }
+          - { mode: asan, label: AddressSanitizer }
+          - { mode: miri, label: Miri }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare nightly tools
+        run: bash tools/ci-setup.sh ${{ matrix.mode }}
+      - name: Run ${{ matrix.label }}
+        env:
+          TROUT_TEST_CASES: "1024"
+        run: bash tools/instrument.sh ${{ matrix.mode }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.mode == 'coverage'
+        with:
+          name: coverage
+          retention-days: 7
+          path: |
+            target/instrument/coverage/report.txt
+            target/instrument/coverage/coverage.json
+
+  packages:
+    name: Build / Reproducible packages
+    needs: metadata
+    if: needs.metadata.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    container: rust:trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare packaging tools
+        run: bash tools/ci-setup.sh packages
+      - name: Compare two offline builds and inspect package contents
+        run: bash tools/reproduce.sh
+      - name: Save versioned packages and checksums
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trout-${{ github.sha }}-x86_64
+          if-no-files-found: error
+          compression-level: 0
+          path: target/packages/

@@ -3,7 +3,20 @@
 set -euo pipefail
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
 if [[ ${TROUT_RELR:-no} == lld ]]; then export RUSTFLAGS="${RUSTFLAGS:-} -C linker=clang"; fi
-archive=$(realpath "$1")
+# With no archive, also produce and inspect the release bundle.
+if (( $# == 0 )); then
+    out=$(realpath -m "${TROUT_PACKAGE_DIR:-target/packages}")
+    make check-packaging
+    export TROUT_PACKAGE_DIR=$out
+    make dist
+    archive=$out/trout-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml).tar.gz
+    export TROUT_REPRO_PACKAGES=$out
+    tar tzf "$archive" >"$out/archive.list"
+    if grep -E '/(target|\.local|proofs|__pycache__)/|\.lean$' "$out/archive.list"; then exit 1; fi
+    rm "$out/archive.list"
+else
+    archive=$(realpath "$1")
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for build in first second; do
@@ -27,4 +40,23 @@ if [[ -n ${TROUT_REPRO_PACKAGES:-} ]]; then
     diff -qr "$tmp/first/packages" "$tmp/second/packages"
     mkdir -p "$TROUT_REPRO_PACKAGES"
     cp "$tmp/first/packages/"* "$TROUT_REPRO_PACKAGES/"
+fi
+
+if (( $# == 0 )); then
+    cd "$out"
+    name=$(basename "$archive" .tar.gz)
+    binary=$name-$(uname -m)
+    # Inspect both package formats, including the fallback ar-based deb.
+    deb=("${name/-/_}"-*_*.deb)
+    arch=("$name"-*.pkg.tar.zst)
+    ar p "${deb[0]}" data.tar.xz | tar xJf - -C "$tmp/first"
+    tar --zstd -xf "${arch[0]}" -C "$tmp/second"
+    for root in "$tmp/first/usr" "$tmp/second/usr"; do
+        cmp "$binary" "$root/bin/trout"
+        for file in doc/trout/{LICENSE,NOTICE} applications/trout.desktop man/man{1/trout.1,5/trout.conf.5}; do
+            test -s "$root/share/$file"
+        done
+    done
+    sha256sum "$name.tar.gz" "$binary" "${deb[0]}" "${arch[0]}" >SHA256SUMS
+    sha256sum -c SHA256SUMS
 fi
