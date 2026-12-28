@@ -1,0 +1,488 @@
+//! Regression tests for terminal behavior.
+use trout::{Parser, Screen};
+
+fn row(s: &Screen, y: usize) -> String {
+    s.row(y)
+        .iter()
+        .map(|cell| cell.ch)
+        .collect::<String>()
+        .trim_end_matches(' ')
+        .to_string()
+}
+
+#[test]
+fn blank_rows_survive_reflow() {
+    let mut s = Screen::new(8, 5);
+    Parser::new().advance(&mut s, b"top\r\n\r\n\r\n\r\nend");
+    for width in [6, 10, 8] {
+        s.resize(width, 5);
+        assert_eq!(row(&s, 0), "top");
+        for y in 1..4 {
+            assert_eq!(row(&s, y), "");
+        }
+        assert_eq!(row(&s, 4), "end");
+    }
+}
+
+#[test]
+fn word_selection_includes_wide_glyph_spacers_across_wraps() {
+    let mut s = Screen::new(4, 3);
+    Parser::new().advance(&mut s, "日本語".as_bytes());
+    for pos in 0..6 {
+        let range = s.unit(pos, 2);
+        s.select_absolute(Some(range), false);
+        assert_eq!(s.selected(), "日本語", "column {pos}");
+    }
+}
+
+#[test]
+fn editing_a_clipped_wide_glyph_leaves_no_orphan_cell() {
+    for op in [b"\x1b[1K".as_slice(), b"\x1b[@"] {
+        let mut s = Screen::new(5, 2);
+        let mut p = Parser::new();
+        p.advance(&mut s, "\x1b[?1049habc界".as_bytes());
+        s.resize(4, 2);
+        assert!(!s.row(0)[3].wide);
+        assert_eq!(row(&s, 0), "abc");
+        p.advance(&mut s, b"\x1b[1;4H");
+        p.advance(&mut s, op);
+        assert!(!s.row(0)[3].wide);
+    }
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn taller_narrower_grid_restores_history_rows() {
+    let mut s = Screen::new(6, 2);
+    Parser::new().advance(&mut s, b"aa\r\nbb\r\ncc\r\n");
+    assert_eq!(s.history_len(), 2);
+    s.resize(4, 4);
+    assert_eq!(s.history_len(), 0);
+    assert_eq!((s.x, s.y), (0, 3));
+    assert_eq!([row(&s, 0), row(&s, 1), row(&s, 2)], ["aa", "bb", "cc"]);
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn partial_scroll_region_does_not_add_history() {
+    let mut s = Screen::new(8, 4);
+    Parser::new().advance(&mut s, b"header\x1b[2;4r\x1b[4;1Hone\r\ntwo\r\nthree\r\n");
+    assert_eq!(row(&s, 0), "header");
+    assert_eq!(row(&s, 1), "two");
+    assert_eq!(s.history_len(), 0);
+}
+
+#[test]
+fn bracketed_paste_filters_controls_and_embedded_terminators() {
+    let mut s = Screen::new(8, 2);
+    Parser::new().advance(&mut s, b"\x1b[?2004h");
+    let mut out = Vec::new();
+    s.paste(b"a\x03b\x04c\x1b[201~d\ne", &mut out);
+    assert_eq!(out, b"\x1b[200~abc[201~d\re\x1b[201~");
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn growing_grid_preserves_rows_below_cursor() {
+    let mut s = Screen::new(6, 3);
+    Parser::new().advance(&mut s, b"a\r\nb\r\nc\r\nd\r\ne\x1b[1;1H");
+    s.resize(8, 4);
+    assert_eq!(
+        [row(&s, 0), row(&s, 1), row(&s, 2), row(&s, 3)],
+        ["b", "c", "d", "e"]
+    );
+    assert_eq!(s.y, 1);
+}
+
+#[test]
+fn origin_mode_homes_clips_and_reports_relative_position() {
+    let mut s = Screen::new(6, 5);
+    let mut p = Parser::new();
+    p.advance(
+        &mut s,
+        b"\x1b[2;4r\x1b[?6hA\x1b[99;1HB\x1b[6n\x1b[99AC\x1b[?6$p",
+    );
+    assert_eq!(row(&s, 1), "AC");
+    assert_eq!(row(&s, 3), "B");
+    assert_eq!(s.replies, b"\x1b[3;2R\x1b[?6;1$y");
+    p.advance(&mut s, b"\x1b[?6l");
+    assert_eq!((s.x, s.y), (0, 0));
+}
+
+#[test]
+fn custom_tab_stops_cross_words_and_reset() {
+    let mut s = Screen::new(150, 2);
+    let mut p = Parser::new();
+    p.advance(
+        &mut s,
+        b"\x1b[3g\x1b[4G\x1bH\x1b[65G\x1bH\x1b[140G\x1bH\r\x1b[2I",
+    );
+    assert_eq!(s.x, 64);
+    p.advance(&mut s, b"\x1b[g\t");
+    assert_eq!(s.x, 139);
+    p.advance(&mut s, b"\x1b[Z");
+    assert_eq!(s.x, 3);
+    p.advance(&mut s, b"\x1b[65535I");
+    assert_eq!(s.x, 149);
+    p.advance(&mut s, b"\x1b[65535Z");
+    assert_eq!(s.x, 0);
+    p.advance(&mut s, b"\x1bc\t");
+    assert_eq!(s.x, 8);
+}
+
+#[test]
+fn erase_right_at_pending_wrap_and_resize_unused_columns() {
+    let mut p = Parser::new();
+    let mut s = Screen::new(4, 3);
+    p.advance(&mut s, b"abcd\x1b[K!");
+    assert_eq!(row(&s, 0), "abcd");
+    assert_eq!(row(&s, 1), "!");
+    s.resize(6, 3);
+    p.advance(&mut s, b"\x1bcabc\x1b[1;6H\x1b7");
+    s.resize(3, 3);
+    p.advance(&mut s, b"\x1b8!");
+    assert_eq!(row(&s, 0), "ab!");
+}
+
+#[test]
+fn charset_alignment_and_insert_mode_streaming() {
+    for chunk in 1..12 {
+        let mut s = Screen::new(6, 2);
+        let mut p = Parser::new();
+        for data in b"\x1b#8\x1b[2J\x1b)0\x0eqx\x0fB\x08\x1b[4h12\x1b[4l".chunks(chunk) {
+            p.advance(&mut s, data);
+        }
+        assert_eq!(row(&s, 0), "─│12B");
+        p.advance(&mut s, b"\x1b#8");
+        assert_eq!(row(&s, 1), "EEEEEE");
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn selector_and_spacing_repair_at_edge() {
+    for (cols, input, first, second) in [
+        (3, "a*\u{fe0f}", "a*\0", ""),
+        (3, "ab*\u{fe0f}", "ab", "*\0"),
+        (2, "aจำ", "a", "จ\0"),
+        (5, "abc👍\u{fe0e}d", "abc👍d", ""),
+    ] {
+        for split in 0..=input.len() {
+            let mut s = Screen::new(cols, 2);
+            let mut p = Parser::new();
+            p.advance(&mut s, &input.as_bytes()[..split]);
+            p.advance(&mut s, &input.as_bytes()[split..]);
+            assert_eq!(row(&s, 0), first);
+            assert_eq!(row(&s, 1), second);
+            s.select(Some((0, cols * 2 - 1)));
+            assert_eq!(s.selected(), input);
+        }
+    }
+}
+
+#[test]
+fn reverse_backspace_stops_at_hard_breaks_and_margins() {
+    for (data, expected) in [
+        ("abcdX\x08\x08", (3, 0)),
+        ("abcd\r\n\x08", (0, 1)),
+        ("abcdX\x1b[2;3r\x1b[2;1H\x08", (0, 1)),
+        ("abcdX\r\x1b[?7l\x08", (0, 1)),
+    ] {
+        let mut s = Screen::new(4, 3);
+        Parser::new().advance(&mut s, data.as_bytes());
+        assert_eq!((s.x, s.y), expected, "{data:?}");
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn explicit_cluster_width_survives_chunking_and_resize() {
+    let data = "\x1b]66;w=2;▶\x07\u{fe0e}\x1b]66;s=1:w=1;⛔\x1b\\\u{fe0f}\x1b]66;w=1;👨‍👩\x07";
+    for n in 1..=data.len() {
+        let mut s = Screen::new(10, 3);
+        let mut p = Parser::new();
+        for part in data.as_bytes().chunks(n) {
+            p.advance(&mut s, part);
+        }
+        assert_eq!(s.x, 4);
+        s.resize(8, 3);
+        assert!(s.row(0)[0].wide && s.row(0)[0].fixed());
+        assert_eq!(s.row(0)[1].ch, '\0');
+        assert!(!s.row(0)[2].wide && s.row(0)[2].fixed());
+        assert_eq!(s.suffix(s.row(0)[3].mark), Some("‍👩"));
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn invalid_explicit_clusters_are_atomic() {
+    let mut s = Screen::new(6, 3);
+    let mut p = Parser::new();
+    for body in [
+        "w=1:n=1:d=1;ab",
+        "n=1;X",
+        "d=2;X",
+        "n=1:d=16;X",
+        "h=3;X",
+        "v=3;X",
+        "n=1:n=2:d=3;X",
+        "w=2;",
+        "w=1:w=2;a",
+        "w=2;\n",
+        "w=1;\u{301}",
+        "w=999;a",
+    ] {
+        p.advance(&mut s, format!("\x1b]66;{body}\x07").as_bytes());
+    }
+    assert_eq!(s.x, 0);
+    assert_eq!(row(&s, 0), "");
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn spacing_cluster_wraps_as_a_unit_and_caps_advance() {
+    for (cols, data, x, y) in [(8, "षःःःःःः", 4, 0), (4, "aকোং", 4, 1), (3, "কোং", 0, 0)]
+    {
+        let mut s = Screen::new(cols, 3);
+        let mut p = Parser::new();
+        for byte in data.bytes() {
+            p.advance(&mut s, &[byte]);
+        }
+        assert_eq!((s.x.min(cols - 1), s.y), (x.min(cols - 1), y), "{data}");
+        s.select_absolute(Some((0, 2 * cols - 1)), false);
+        let got = s.selected();
+        assert_eq!(got.trim_end(), if cols == 3 { "" } else { data });
+    }
+}
+
+#[test]
+fn literal_tabs_preserve_content_and_copy_without_padding() {
+    let mut s = Screen::new(20, 3);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"a\tb\tc");
+    s.select(Some((0, 19)));
+    assert_eq!(s.selected(), "a\tb\tc");
+    p.advance(&mut s, b"\r\t");
+    assert_eq!(s.row(0)[0].ch, 'a');
+    assert_eq!(s.x, 8);
+    p.advance(&mut s, b"\x1bc\t\x1b[b");
+    assert_eq!(s.row(0)[0].ch, '\t');
+    assert_eq!(s.x, 8);
+}
+
+#[test]
+#[cfg(feature = "graphemes")]
+fn scaled_text_geometry_copy_and_overwrite() {
+    for scale in 2..=7 {
+        let data = format!("\x1b]66;s={scale};AB\x1b\\");
+        for chunk in 1..=data.len() {
+            let mut s = Screen::new(20, 9);
+            let mut p = Parser::new();
+            for input in data.as_bytes().chunks(chunk) {
+                p.advance(&mut s, input);
+            }
+            assert_eq!(s.x, scale * 2);
+            for y in 0..scale {
+                for x in 0..scale * 2 {
+                    let c = s.row(y)[x];
+                    assert_eq!(c.tile(), Some((scale, 1, x % scale, y)));
+                    assert_eq!(c.ch, if x < scale { 'A' } else { 'B' });
+                }
+            }
+            s.select(Some((1, scale * 2 - 1)));
+            assert_eq!(s.selected(), "AB");
+            p.advance(&mut s, b"\x1b[1;2H!");
+            assert_eq!(s.row(0)[1].ch, '!');
+            for y in 0..scale {
+                assert!(s.row(y)[..scale].iter().all(|c| c.tile().is_none()));
+                assert!(s.row(y)[scale].tile().is_some());
+            }
+        }
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn scaled_lower_slice_collision_and_selector() {
+    let mut s = Screen::new(4, 4);
+    let mut p = Parser::new();
+    p.advance(&mut s, "\x1b[1;2H\x1b]66;s=2;X\x07\x1b[2;1H界".as_bytes());
+    assert_eq!((s.x, s.y), (2, 2));
+    assert_eq!(s.row(2)[0].ch, '界');
+    p.advance(&mut s, "\x1bc\x1b]66;s=2;😐\x07\u{fe0e}".as_bytes());
+    assert_eq!(s.x, 2);
+    assert!(s.row(1)[2].tile().is_none());
+    p.advance(&mut s, b"\x1b[2;1Habc");
+    assert_eq!(s.row(1)[2].ch, 'a');
+    assert_eq!(s.row(2)[0].ch, 'c');
+}
+
+#[cfg(all(feature = "history", feature = "graphemes"))]
+#[test]
+fn scaled_history_survives_ring_rotation() {
+    let mut s = Screen::new(32, 3);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"\x1b]66;s=2;Hi\x07\r\n\r\n\r\n\r\n");
+    s.browse(2);
+    let tile = s.view_row(1)[3];
+    assert_eq!(tile.tile(), Some((2, 1, 1, 1)));
+    assert_eq!(tile.ch, 'i');
+}
+
+#[cfg(all(feature = "history", feature = "desktop"))]
+#[test]
+fn resize_with_live_search_and_eviction() {
+    let mut s = Screen::new(12, 4);
+    let mut p = Parser::new();
+    for i in 0..8300 {
+        p.advance(&mut s, format!("id{i}\r\n").as_bytes());
+    }
+    p.advance(&mut s, b"needle");
+    let mut range = None;
+    s.matches("needle", |a, b| range = Some((a, b)));
+    s.select_absolute(range, false);
+    let mut anchor = Some(range.unwrap().0);
+    for cols in [8, 32, 9, 48, 12] {
+        anchor = s.reflow_grid(cols, 5, anchor);
+        assert!(anchor.unwrap() < (s.history_len() + s.rows) * cols);
+        assert_eq!(s.selected(), "needle");
+        assert!(s.history_len() <= 8192);
+    }
+    s.select(None);
+    assert_eq!(s.selected(), "");
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn partial_tiles_and_clipped_erase() {
+    let mut s = Screen::new(8, 6);
+    let mut p = Parser::new();
+    p.advance(&mut s, "\x1b]66;w=2:s=3:x=4:c=2:r=2;好\x07".as_bytes());
+    assert_eq!(s.row(0)[0].tile(), Some((3, 2, 4, 0)));
+    assert_eq!(s.row(1)[1].tile(), Some((3, 2, 5, 1)));
+    assert_eq!((s.x, s.y), (2, 0));
+    for input in ["x=6", "y=3", "x=5:c=2", "r=4", "c=99", "x=-1", "x=0:x=1"] {
+        p.advance(&mut s, format!("\x1b]66;s=3:w=2:{input};!\x07").as_bytes());
+        assert_eq!((s.x, s.y), (2, 0));
+    }
+    p.advance(&mut s, b"\x1b[2K");
+    assert!(s.row(1)[1].tile().is_none());
+    p.advance(&mut s, b"\x1b[2;1H\x1b]66;s=2;L\x07\x1b[H12345678\x1b[1K");
+    assert_eq!(s.row(1)[0].ch, 'L');
+    assert_eq!(s.row(2)[1].tile(), Some((2, 1, 1, 1)));
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn scaled_reflow_preserves_slices() {
+    for cols in [3, 4, 6] {
+        let mut s = Screen::new(5, 8);
+        Parser::new().advance(&mut s, b"\x1b]66;s=3;AB\x07\x1b[4;1HX");
+        s.resize(cols, 8);
+        for y in 0..3 {
+            for x in 0..3 {
+                assert_eq!(s.row(y)[x].tile(), Some((3, 1, x, y)));
+                assert_eq!(s.row(y)[x].ch, 'A');
+            }
+        }
+        assert_eq!(
+            if cols == 3 {
+                s.row(3)[0].ch
+            } else {
+                s.row(0)[3].ch
+            },
+            'X'
+        );
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn scaled_below_margin_terminates() {
+    let mut s = Screen::new(5, 6);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"\x1b[1;3r\x1b[6;1H\x1b]66;s=2;A\x07");
+    assert_eq!((s.x, s.y), (2, 4));
+    p.advance(&mut s, b"\x1b[6;1H\x1b]66;s=2:w=2;B\x07");
+    assert_eq!(s.row(4)[1].ch, 'B');
+    assert!(s.row(4)[0].tile().is_none());
+    assert!(s.x < 5 && s.y < 6);
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn scaled_random_edit_resize_and_scroll() {
+    let mut seed = 7129u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as usize
+    };
+    let mut s = Screen::new(18, 9);
+    let mut p = Parser::new();
+    for i in 0..3000 {
+        match next() % 11 {
+            0 => s.resize(1 + next() % 22, 1 + next() % 11),
+            1 => p.advance(
+                &mut s,
+                format!("\x1b[{};{}H", 1 + next() % 11, 1 + next() % 22).as_bytes(),
+            ),
+            2 => p.advance(&mut s, b"\x1b[2K"),
+            3 => p.advance(&mut s, b"\x1b[T"),
+            4 => p.advance(&mut s, b"\x1b[P\x1b[@"),
+            5 => p.advance(&mut s, "好\u{fe0e}\r\n".as_bytes()),
+            6 => p.advance(&mut s, b"abc\t!"),
+            7 => p.advance(&mut s, b"\x1b]66;s=2:w=3;x\x07"),
+            8 => p.advance(&mut s, b"\x1b]66;s=3:w=2:x=4:y=1;a\x07"),
+            _ => p.advance(
+                &mut s,
+                format!("\x1b]66;s={};B\x07", 1 + next() % 7).as_bytes(),
+            ),
+        }
+        assert!(s.x < s.cols && s.y < s.rows, "step {i}");
+        for y in 0..s.rows {
+            for (x, c) in s.row(y).iter().enumerate() {
+                if c.wide {
+                    assert_eq!(s.row(y)[x + 1].ch, '\0');
+                }
+                if c.ch == '\0' {
+                    assert!(x > 0 && s.row(y)[x - 1].wide);
+                }
+                if let Some((scale, w, dx, dy)) = c.tile() {
+                    assert!(dx < scale * w && dy < scale);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "graphemes")]
+fn fractional_blocks_preserve_logical_order() {
+    let mut s = Screen::new(16, 6);
+    let mut p = Parser::new();
+    for byte in "\x1b]66;w=1:n=1:d=2;ab\x07\x1b]66;w=2:s=2:n=2:d=3:h=2:v=1;سلام\x07".as_bytes()
+    {
+        p.advance(&mut s, &[*byte]);
+    }
+    assert_eq!(s.x, 5);
+    s.resize(14, 6);
+    assert_eq!(s.fraction(s.row(0)[0].mark), 0x21);
+    for y in 0..2 {
+        for x in 1..5 {
+            let c = s.row(y)[x];
+            assert_eq!(s.fraction(c.mark), 0x632);
+            assert_eq!(c.tile(), Some((2, 2, x - 1, y)));
+        }
+    }
+    s.select(Some((0, 4)));
+    assert_eq!(s.selected(), "abسلام");
+}
+#[test]
+#[cfg(feature = "graphemes")]
+fn long_scaled_grapheme() {
+    let mut s = Screen::new(16, 6);
+    Parser::new().advance(&mut s, "\x1b]66;s=2;👨‍👩‍👧‍👦A\x07".as_bytes());
+    assert_eq!(s.x, 6);
+    s.select(Some((0, 5)));
+    assert_eq!(s.selected(), "👨‍👩‍👧‍👦A");
+}

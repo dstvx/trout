@@ -1,0 +1,116 @@
+[package]
+name = "trout"
+version = "0.1.0"
+edition = "2024"
+description = "A native Wayland terminal with compositor-assisted shared memory rendering"
+license = "Apache-2.0"
+repository = "https://github.com/dstvx/trout"
+readme = "README.md"
+include = [
+    "/src/**", "/tests/**", "/benches/**", "/protocols/**", "/build.rs", "/Cargo.lock",
+    "/LICENSE", "/NOTICE", "/README.md", "/packaging/**", "/docs/**", "/Makefile",
+    "/tools/**", "/.github/**", "!**/__pycache__/**",
+]
+
+[features]
+ink-bounds = []
+mono-advance = []
+row-classes = ["history"]
+mask-runs = ["shared-glyphs"]
+curve-bounds = []
+image-runs = ["images"]
+tile-budget = ["image-tiles"]
+palette-tracking = ["desktop"]
+clip-rows = []
+scrollbar-plane = ["compact-shm","history"]
+phase-clock = []
+page-transfer = ["history"]
+deferred-gaps = ["history"]
+frontier-reflow = ["cold-history"]
+row-replay = []
+cold-images = ["images","idle-buffers"]
+width-pages = ["dep:unicode-width"]
+
+shared-glyphs = []
+graphemes = ["dep:unicode-segmentation"]
+fractional-scale = []
+desktop = ["history", "clipboard", "links"]
+wallpaper = ["desktop"]
+symbols = []
+blink = []
+bold-font = []
+gradient-cursor = ["blink"]
+compact-shm = []
+default = ["fractional-scale","graphemes","desktop", "symbols", "compact-shm", "blink", "fontconfig", "compose", "history", "clipboard", "fallback", "kitty-keyboard", "links"]
+command-notify = ["desktop"]
+notifications = []
+ime = []
+history = []
+cold-history = ["history"]
+indexed-history = ["cold-history", "desktop"]
+paged-history = ["cold-history"]
+async-history = ["paged-history"]
+geometry-index = ["history"]
+font-metadata = ["shared-glyphs"]
+image-tiles = ["images"]
+damage-history = []
+stream-copy = ["damage-history"]
+glyph-prefetch = []
+history-dictionary = ["cold-history"]
+entropy-history = ["cold-history"]
+vector-parser = []
+blend-cache = []
+segmented-cache = ["blend-cache"]
+row-arena = ["history"]
+repeat-sync = []
+idle-buffers = []
+frame-channel = ["compact-shm"]
+dmabuf = ["frame-channel"]
+kitty-keyboard = []
+links = []
+images = []
+metrics = []
+shaping = []
+color-emoji = ["fontconfig"]
+clipboard = []
+fallback = ["fontconfig"]
+fontconfig = []
+font-cache = ["fontconfig"]
+fast-spawn = []
+lazy-xkb = []
+late-font = []
+compose = []
+
+[build-dependencies]
+unicode-width = { version="0.2", optional=true }
+
+[dependencies]
+unicode-segmentation = { version="1.13.3", optional=true }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+libc = "0.2"
+unicode-width = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[[bench]]
+name = "replay"
+harness = false
+
+[profile.compact]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+strip = "symbols"
+
+[profile.product]
+opt-level = 2
+lto = "fat"
+inherits = "release"
+strip = "symbols"
+
+[[bench]]
+name = "shift"
+harness = false

@@ -1,0 +1,40 @@
+# Local exheres. Place the make dist archive in the distfiles directory.
+SUMMARY="Native Wayland terminal with optional inline images"
+DOWNLOADS="${PNV}.tar.gz"
+RESTRICT="fetch mirror"
+LICENCES="Apache-2.0"
+SLOT="0"
+PLATFORMS="~amd64 ~armv8"
+MYOPTIONS="cold-history idle-buffers repeat-sync frame-channel dmabuf images ime shaping notifications color-emoji"
+DEPENDENCIES="
+    build:
+        dev-lang/rust
+        dev-libs/wayland-protocols
+        sys-libs/ncurses
+        virtual/pkg-config
+
+    build+run:
+        dev-libs/wayland
+        x11-libs/libxkbcommon
+    run:
+        media-libs/fontconfig
+        media-libs/libpng
+        sys-libs/zlib
+        dev-libs/glib:2
+        shaping? ( media-libs/harfbuzz )
+        color-emoji? ( media-libs/harfbuzz x11-libs/cairo )
+"
+src_configure() {
+    export CARGO_HOME="${TEMP}/cargo"
+    export CARGO_FLAGS=--frozen
+    export TROUT_FEATURES="fractional-scale graphemes desktop symbols blink fontconfig compose history clipboard fallback kitty-keyboard links shared-glyphs compact-shm gradient-cursor bold-font wallpaper command-notify"
+    local flag
+    for flag in cold-history idle-buffers repeat-sync frame-channel dmabuf images ime shaping color-emoji notifications ; do
+        if option "${flag}" ; then TROUT_FEATURES+=" ${flag}" ; fi
+    done
+}
+src_test() { emake check ; }
+src_install() {
+    emake install install-terminfo PREFIX=/usr DOCDIR="/usr/share/doc/${PNV}" BINDIR="/usr/$(exhost --target)/bin" DESTDIR="${IMAGE}"
+    doman packaging/trout.conf.5
+}

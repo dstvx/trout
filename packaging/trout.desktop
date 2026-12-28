@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Trout
+GenericName=Terminal Emulator
+Comment=Open a Wayland terminal
+Exec=trout
+X-TerminalArgExec=--
+Icon=trout
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command;console;terminal;trt;
+StartupWMClass=trout

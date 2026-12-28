@@ -1,0 +1,25 @@
+name: Trout verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libharfbuzz-dev libcairo2-dev libfontconfig-dev libpng-dev ncurses-bin groff-base python3 xkb-data zstd fonts-dejavu-core
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
+          sh /tmp/rustup.sh -y --profile minimal --default-toolchain 1.98.1
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo fetch --locked
+          make verify
+          make dist
+          bash tools/reproduce.sh target/packages/trout-0.1.0.tar.gz
+          make deb arch
+          sha256sum target/packages/* > /tmp/trout.sha256
+          make deb arch
+          sha256sum -c /tmp/trout.sha256

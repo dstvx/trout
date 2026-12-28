@@ -1,0 +1,109 @@
+# Build options
+
+| Command | Output | Selection |
+|---|---|---|
+| `cargo build --release --locked` | `target/release/trout` | Cargo defaults |
+| `make` | `target/release/trout` | Make defaults |
+| `make product` | `target/product/trout` | Desktop preset with graphics |
+| `make product-small` | `target/small/product/trout` | Product with address-only backtraces |
+
+`product-small` needs nightly Rust with rust-src and a linker and loader supporting RELR. Pass `TROUT_RELR=no` to disable packed relocations. It does not apply profile-guided optimization.
+
+## Custom builds
+
+```sh
+# Minimal PTY and shared-memory terminal with explicit font
+make TROUT_FEATURES=
+./target/release/trout --font /path/to/monospace.ttf
+
+# Include only scrollback, font discovery and clipboard support
+make TROUT_FEATURES="history fontconfig clipboard"
+
+# Product without inline graphics or the blend cache
+make product TROUT_PRODUCT_IMAGES= TROUT_PRODUCT_BLEND=
+
+# Add text input, shaping, color emoji and OSC notifications
+make product TROUT_EXTRA_FEATURES="ime shaping color-emoji notifications"
+```
+
+Use plain `make` with `TROUT_FEATURES` for exact control. The product targets always add desktop capabilities. Cargo enables dependencies transitively. For example, disabling inline images leaves wallpaper support in the product. To omit both, select a regular build without `images` or `wallpaper`.
+
+PNG decoding uses libpng, compressed image transfers use zlib and notifications use GIO. Install HarfBuzz for shaping and HarfBuzz with Cairo for color emoji. IME requires compositor support for text-input-v3. Use `xdg-open` for links.
+
+## Packaging and checks
+
+- `make check` tests the current Make selection. `cargo test --locked --all-features` includes experimental paths.
+- `make stage-product PREFIX=/usr DESTDIR="$PWD/target/stage"` stages the binary, manuals, desktop files, notices and terminfo. Install ncurses tools for `tic`.
+- Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-0.1.0.ebuild) and [Exherbo](../packaging/exherbo/trout-0.1.0.exheres-0) recipes use the local source archive.
+
+## Feature matrix
+
+`make features` prints the effective selections, including overrides, with Python 3.11 or newer. A dash means disabled. The final column lists direct dependencies. Flags absent from every preset include experimental optimizations. Enabling all of them is intended for testing.
+
+| Feature | Cargo | Make | Product | Also enables |
+|---|:---:|:---:|:---:|---|
+| `async-history` | – | – | – | `paged-history` |
+| `blend-cache` | – | – | yes |  |
+| `blink` | yes | yes | yes |  |
+| `bold-font` | – | – | yes |  |
+| `clip-rows` | – | – | – |  |
+| `clipboard` | yes | yes | yes |  |
+| `cold-history` | – | yes | yes | `history` |
+| `cold-images` | – | – | – | `images`, `idle-buffers` |
+| `color-emoji` | – | – | – | `fontconfig` |
+| `command-notify` | – | – | yes | `desktop` |
+| `compact-shm` | yes | yes | yes |  |
+| `compose` | yes | yes | yes |  |
+| `curve-bounds` | – | – | – |  |
+| `damage-history` | – | – | – |  |
+| `deferred-gaps` | – | – | – | `history` |
+| `desktop` | yes | yes | yes | `history`, `clipboard`, `links` |
+| `dmabuf` | – | – | – | `frame-channel` |
+| `entropy-history` | – | – | – | `cold-history` |
+| `fallback` | yes | yes | yes | `fontconfig` |
+| `fast-spawn` | – | – | yes |  |
+| `font-cache` | – | – | yes | `fontconfig` |
+| `font-metadata` | – | – | – | `shared-glyphs` |
+| `fontconfig` | yes | yes | yes |  |
+| `fractional-scale` | yes | yes | yes |  |
+| `frame-channel` | – | – | – | `compact-shm` |
+| `frontier-reflow` | – | – | – | `cold-history` |
+| `geometry-index` | – | – | – | `history` |
+| `glyph-prefetch` | – | – | – |  |
+| `gradient-cursor` | – | – | yes | `blink` |
+| `graphemes` | yes | yes | yes | `dep:unicode-segmentation` |
+| `history` | yes | yes | yes |  |
+| `history-dictionary` | – | – | – | `cold-history` |
+| `idle-buffers` | – | yes | yes |  |
+| `image-runs` | – | – | – | `images` |
+| `image-tiles` | – | – | – | `images` |
+| `images` | – | – | yes |  |
+| `ime` | – | – | – |  |
+| `indexed-history` | – | – | – | `cold-history`, `desktop` |
+| `ink-bounds` | – | – | – |  |
+| `kitty-keyboard` | yes | yes | yes |  |
+| `late-font` | – | – | yes |  |
+| `lazy-xkb` | – | – | yes |  |
+| `links` | yes | yes | yes |  |
+| `mask-runs` | – | – | – | `shared-glyphs` |
+| `metrics` | – | – | – |  |
+| `mono-advance` | – | – | yes |  |
+| `notifications` | – | – | – |  |
+| `page-transfer` | – | – | – | `history` |
+| `paged-history` | – | – | – | `cold-history` |
+| `palette-tracking` | – | – | – | `desktop` |
+| `phase-clock` | – | – | – |  |
+| `repeat-sync` | – | yes | yes |  |
+| `row-arena` | – | – | – | `history` |
+| `row-classes` | – | – | – | `history` |
+| `row-replay` | – | – | – |  |
+| `scrollbar-plane` | – | – | – | `compact-shm`, `history` |
+| `segmented-cache` | – | – | – | `blend-cache` |
+| `shaping` | – | – | – |  |
+| `shared-glyphs` | – | – | yes |  |
+| `stream-copy` | – | – | – | `damage-history` |
+| `symbols` | yes | yes | yes |  |
+| `tile-budget` | – | – | – | `image-tiles` |
+| `vector-parser` | – | – | – |  |
+| `wallpaper` | – | – | yes | `desktop` |
+| `width-pages` | – | – | – | `dep:unicode-width` |

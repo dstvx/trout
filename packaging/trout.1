@@ -1,0 +1,185 @@
+.TH TROUT 1
+.SH NAME
+trout \- Wayland terminal with compositor-assisted rendering
+.SH SYNOPSIS
+.B trout
+.RB [ --renderer " composite|shm" ]
+.RB [ --gradient-cursor ]
+.RB [ --font " file" ]
+.RB [ --text-filter " soft|crisp" ]
+.RB [ --bold-font " file" ]
+.RB [ -- " command " [ arguments ...]]
+.br
+.B trout
+.RB [ --features " | " --help " | " --version ]
+.br
+.B trout --icat
+.I FILE.png
+.SH DESCRIPTION
+Open a single terminal and run the specified command, or the user's shell.
+Use -- or -e before the command. Following arguments are passed directly to the command.
+The window closes when the child exits.
+.SH OPTIONS
+.TP
+.B --frame-channel
+Pass a private overlay socket in TROUT_FRAME_FD to a trusted local command.
+Requires the frame-channel feature and Wayland subsurfaces.
+The optional dmabuf feature enables linear XRGB8888 imports where advertised.
+.TP
+.B --icat FILE.png
+Stream a PNG preview to the current terminal using direct Kitty graphics. Requires images.
+The encoded file and decoded RGBA pixels are each capped at 8 MiB.
+.TP
+.BI --renderer " composite|shm"
+Select a compiled rendering mode before the window opens. The product
+defaults to composite. Composite uses compact shared memory for text and lets
+the Wayland compositor position a blank-cell cursor or scale one
+eligible image. Scaling filters depend on the compositor. Composite falls
+back to software composition when subsurfaces or viewporter are absent.
+Use --features to inspect the selected renderer and compiled options.
+.TP
+.BI --padding " pixels"
+Set window padding from 0 to 128 pixels. The default is 18.
+.TP
+.BI --scrollbar " left|right|off"
+Show a draggable scrollbar in the inner margin while viewing history. The default is left. Click the track to jump. Hover over the margin to reveal and brighten the scrollbar when there is hidden history. The thumb is at least 18 pixels tall where space allows and at most three quarters of the track. Requires history and at least 3 pixels of padding.
+.TP
+.BI --line-spacing " pixels"
+Add 0 to 32 pixels to the initial 20-pixel glyph height. The default is 5. This gap scales with zoom.
+.TP
+.BI --cursor " block|beam|underline|outline"
+Choose the initial and reset shape. Applications may override the shape.
+An unfocused live window shows a steady outline.
+.TP
+.BI --cursor-color " RRGGBB"
+Set a hexadecimal cursor color. By default the cursor uses the cell colors.
+.TP
+.BI --selection-fg " RRGGBB"
+Set selected text color. The default is 111111.
+.TP
+.BI --selection-bg " RRGGBB"
+Set selection background. The default is d5d5d5.
+.TP
+.B --gradient-cursor
+Animate the visible cursor in the focused live view at up to 60 steps
+per second. Requires the gradient-cursor build feature, which enables
+blink. The product build includes this option. Animation is off by default.
+.TP
+.BI --text-filter " soft|crisp"
+Use soft (default) for light horizontal smoothing or crisp for the original
+glyph coverage. Both modes keep rules and box drawing sharp.
+.TP
+.BI --font " file"
+Load a monospace font file. This overrides TROUT_FONT.
+.TP
+.BI --bold-font " file"
+Use a dedicated bold face instead of thickening regular glyphs. Requires
+the bold-font feature, included in the product build. Overrides TROUT_BOLD_FONT.
+.TP
+.B --features
+Print compiled features and exit without connecting to the display.
+.TP
+.BR -h ", " --help
+Print usage.
+.TP
+.BR -V ", " --version
+Print the version.
+.SH ENVIRONMENT
+.TP
+.B SHELL
+Default shell. Falls back to /bin/sh.
+.TP
+.B TROUT_DEC_BLANK
+Set to space for an ordinary space in the DEC special graphics underscore position. The default uses a nonbreaking space. Literal UTF-8 input is unaffected.
+.TP
+.B TROUT_TERM
+Set the child TERM. Defaults to xterm-256color. Use trout after installing the matching terminfo entry.
+.TP
+.B TROUT_EDITOR
+Single editor executable for Ctrl+click on files. Falls back to EDITOR and then vi.
+.TP
+.B TROUT_FONT
+Path to a monospace font. Without an explicit path, a build with fontconfig
+looks for trout/fonts/Regular.ttf under XDG_CONFIG_HOME (default ~/.config)
+before querying Fontconfig. The product tries in-process matching first
+and falls back to fc-match. A matching Bold.ttf in the same directory is used
+with that regular file if bold-font is enabled and no explicit bold path
+was supplied. A minimal build requires a path.
+.PP
+The product caches automatic discovery in trout/monospace-v2 under
+XDG_CACHE_HOME (default ~/.cache). Explicit paths and the local font pair
+bypass this cache. Remove the file to force discovery after changing
+an untracked fontconfig dependency.
+.TP
+.B TROUT_BOLD_FONT
+Optional path to a matching bold monospace font in builds with bold-font.
+.TP
+.B WAYLAND_DISPLAY
+Wayland display socket.
+.SH FILES
+.TP
+.B ~/.config/trout/colors.conf
+Read at startup under XDG_CONFIG_HOME (default ~/.config). Each line contains
+a name and a literal #RRGGBB value separated by whitespace. Trout accepts
+color0 through color15, cursor, selection_foreground and selection_background.
+Other directives and includes are ignored. Command-line colors take precedence.
+.TP
+.B ~/.config/trout/trout.conf
+The desktop feature reloads this file and colors.conf on save. Use one key and
+value per line. Boolean settings smooth_cursor, visual_bell, hide_mouse_while_typing,
+command_notifications and underline_exclusion accept yes or no. Set notification_seconds
+to a minimum duration (default 10). Set underline_thickness to 0 for automatic or 1 to 12 pixels.
+Use background_opacity, background_tint and watermark_opacity from 0 to 1 and tint_color
+in #RRGGBB format. With wallpaper, background_image and watermark accept local PNG paths or none.
+.SH CONTROLS
+With desktop, Ctrl+Shift+P opens the palette. Use arrows and Enter or Escape.
+Ctrl+Shift+F searches. Enter and Shift+Enter move between matches.
+Ctrl+Shift+K and J navigate OSC 133 prompts, O selects completed output and Y
+copies a command supplied through cmdline_url. Ctrl+Shift+L returns to live output.
+Ctrl+Shift+Enter opens a new window in the current directory.
+Use map Ctrl+Alt+F find to add a shortcut. confirm_close accepts always, busy (default) or never for window-manager requests.
+close_prompt sets the centered question. Yes is selected initially. Enter activates the selection.
+Click Yes or No, or use the arrow keys or Tab to change the selection. Escape or Ctrl+C cancels. Exiting the shell still closes it normally.
+confirm_paste auto (default) asks before multiline pastes or pastes over 4096 bytes unless the application enabled bracketed paste. Use yes to ask even in bracketed mode or no to disable these prompts.
+OSC 52 writes require osc52_write yes. Shift+Enter accepts paste and clipboard requests. Escape cancels.
+Ctrl+Shift+H labels URLs and paths. Ctrl+Shift+U inserts Unicode by hex or common name.
+Ctrl+Shift+R reloads the configuration. Ctrl+Shift+T, B and N toggle smooth cursor motion, visual bell and alerts.
+.PP
+Ctrl+wheel adjusts font size by one pixel. Ctrl+Shift+wheel adjusts it by
+half a pixel. Ctrl+plus or Ctrl+= zooms in, Ctrl+minus zooms out, and
+Ctrl+0 resets to 16 pixels. The range is 6 to 72 pixels per window.
+Shift+wheel keeps its scrolling behavior.
+.PP
+Left drag selects text. Double-click selects a word or URL and triple-click
+selects a logical line. Alt+drag selects a rectangle. Right click moves
+the nearer endpoint. Drag past the grid vertically to scroll history.
+Middle click pastes the primary selection with clipboard support on
+compositors offering the Wayland primary selection protocol.
+Typing, key repeat and successful paste clear the
+highlight and return to live output. Modifier keys and copying preserve it.
+With clipboard support, Ctrl+Shift+C copies and
+Ctrl+Shift+V pastes. Ctrl+click opens web links and Ctrl+Shift+click copies them. Without desktop, Ctrl+click copies OSC 8 targets when links and clipboard are enabled. With history, use the wheel or
+Shift+PageUp and Shift+PageDown. Shift overrides mouse reporting.
+.SH CURSOR
+With blink enabled, the focused block cursor changes phase every 500 ms.
+DEC private mode 12 controls blinking and mode 25 controls visibility.
+History browsing and focus loss suspend blinking.
+.SH BUILD OPTIONS
+The default build enables compact-shm, blink, fontconfig, fallback, compose, history,
+clipboard, kitty-keyboard, links, desktop, graphemes, fractional-scale and symbols. The product build also includes images, shared-glyphs, blend-cache, wallpaper and command-notify for PNG backgrounds and completion alerts.
+The symbols feature draws box characters, blocks, Braille, Powerline separators
+and selected legacy shapes on the cell grid. Without it, the font supplies
+these shapes except for light and heavy horizontal rules. The four desktop options notifications, ime, shaping and color-emoji
+are disabled by default. Metrics is also opt-in.
+The notifications option forwards OSC 9 and OSC 777 notify requests to the desktop
+through GIO, including requests from remote programs. Messages are rate limited.
+The ime option uses Wayland text-input-v3 for one-row composition and committed
+text when supported by the compositor. Surrounding text is never sent.
+Shaping enables HarfBuzz font ligatures. Images work on both renderers. Color-emoji uses HarfBuzz Cairo on either renderer. Metrics writes cumulative renderer counters to standard error on exit. Use --features to inspect the current executable.
+The optional compact-shm feature uses a cropped text subsurface when available
+in either mode. With fallback, it maps automatically selected system fonts
+under /usr/share/fonts read-only. Replace installed fonts atomically.
+.SH LIMITATIONS
+Zoom and window resizing reflow primary-screen text within the history limit. Alternate screens clip or pad lines.
+The xterm-256color setting provides partial compatibility.
+The optional Kitty graphics implementation supports direct transmission.

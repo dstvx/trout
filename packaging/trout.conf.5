@@ -1,0 +1,41 @@
+.TH TROUT.CONF 5
+.SH NAME
+trout.conf \- Trout desktop configuration, format 1
+.SH FILES
+$XDG_CONFIG_HOME/trout/trout.conf or ~/.config/trout/trout.conf
+.SH FORMAT
+UTF-8 text. Use one case-sensitive key, whitespace and a value per line.
+Leading and trailing whitespace is ignored.
+Blank lines and lines beginning with # are ignored.
+There is no shell interpolation or inline comment syntax.
+The last assignment wins. Boolean values are yes, on, true, no, off or false.
+An invalid reload retains the last accepted configuration.
+.SH INPUT
+.TP
+.B confirm_paste auto|yes|no
+Auto (default) confirms pastes containing CR or LF or more than 4096 bytes
+unless the application has enabled bracketed paste. Yes applies the same
+checks in all applications. No disables confirmation. An unbracketed
+newline may execute a shell command. OSC 52 permissions are independent.
+.TP
+.B confirm_close busy|always|never
+Default busy. The close_prompt string sets the centered question.
+.TP
+.B osc52_write
+Default no. Clipboard writes from terminal output require explicit acceptance.
+.TP
+.B map CHORD ACTION
+Override a keyboard shortcut, for example map Ctrl+Shift+F find.
+Use unbind to forward a chord to the application.
+.SH APPEARANCE
+smooth_cursor, hide_mouse_while_typing, visual_bell and underline_exclusion
+are booleans. underline_thickness accepts 0 (automatic) or 1 through 12 pixels.
+background_opacity, background_tint and watermark_opacity are fractions from
+0 to 1. tint_color accepts #RRGGBB.
+With wallpaper enabled, background_image and watermark accept a PNG path
+relative to the configuration directory, an absolute path or none.
+.SH NOTIFICATIONS
+command_notifications enables command alerts. notification_seconds sets
+the minimum duration in seconds.
+.SH SEE ALSO
+.BR trout (1)

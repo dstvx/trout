@@ -1,0 +1,55 @@
+name: Trout hardening
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 4 * * *'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    container: rust:trixie
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [coverage, asan, miri]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y python3 pkg-config libwayland-dev wayland-protocols libxkbcommon-dev xkb-data libharfbuzz-dev libcairo2-dev libfontconfig-dev libpng-dev fonts-dejavu-core
+          rustup toolchain install nightly-2026-08-15 --profile minimal --component miri,rust-src,llvm-tools-preview
+          cargo +nightly-2026-08-15 fetch --locked
+          echo "TROUT_TEST_SEED=$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          echo "TROUT_TEST_CASES=1024" >> "$GITHUB_ENV"
+      - run: bash tools/instrument.sh ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.mode == 'coverage'
+        with:
+          name: coverage
+          path: |
+            target/instrument/coverage/report.txt
+            target/instrument/coverage/coverage.json
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    container: rust:trixie
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y python3 pkg-config libwayland-dev wayland-protocols libxkbcommon-dev xkb-data libfontconfig-dev libpng-dev weston fonts-dejavu-core
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup override set 1.98.1
+          cargo fetch --locked
+          make product CARGO_FLAGS=--frozen
+          bash tools/unicode-check.sh
+          TROUT_TEST_SEED="$GITHUB_RUN_ID" TROUT_TEST_CASES=4096 cargo test --frozen --profile product --test reliability
+          bash tools/headless.sh
