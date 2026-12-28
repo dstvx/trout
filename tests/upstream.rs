@@ -593,6 +593,27 @@ fn shifted_rows_keep_only_internal_wraps() {
 }
 
 #[test]
+fn paste_normalizes_line_endings_without_empty_frames() {
+    for b in [false, true] {
+        let mut s = Screen::new(5, 3);
+        s.bracketed = b;
+        let mut out = vec![b'x'];
+        s.paste(b"", &mut out);
+        s.paste(b"\x04\x1b", &mut out);
+        assert_eq!(out, b"x");
+        s.paste(b"a\r\nb\rc\nd\t", &mut out);
+        assert_eq!(
+            out,
+            if b {
+                b"x\x1b[200~a\rb\rc\rd\t\x1b[201~".as_slice()
+            } else {
+                b"xa\rb\rc\rd\t"
+            }
+        );
+    }
+}
+
+#[test]
 fn newline_mode_distinguishes_line_feed_from_index() {
     for (op, x) in [
         ("\n", 0),

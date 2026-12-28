@@ -1139,17 +1139,25 @@ impl Screen {
         }
     }
     pub fn paste(&self, bytes: &[u8], out: &mut Vec<u8>) {
+        let start = out.len();
         if self.bracketed {
             out.extend(b"\x1b[200~")
         }
+        let payload = out.len();
+        let mut cr = false;
         for &b in bytes {
             match b {
-                b'\n' => out.push(b'\r'),
+                b'\n' if cr => (),
+                b'\r' | b'\n' if self.newline_mode() && !self.bracketed => out.extend(b"\r\n"),
+                b'\r' | b'\n' => out.push(b'\r'),
                 b'\t' | 32..=126 | 128..=255 => out.push(b),
                 _ => (),
             }
+            cr = b == b'\r';
         }
-        if self.bracketed {
+        if out.len() == payload {
+            out.truncate(start);
+        } else if self.bracketed {
             out.extend(b"\x1b[201~")
         }
     }
