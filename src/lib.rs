@@ -645,6 +645,15 @@ impl Screen {
 
         false
     }
+    // Insert/delete lines share the text mover but do not index images.
+    fn scroll_region(&mut self, down: bool, count: usize) {
+        #[cfg(feature = "images")]
+        if self.top != 0 || self.bottom != self.rows {
+            self.images
+                .scroll_region(self.top, self.bottom, down, count);
+        }
+        self.scroll(self.top, down, count);
+    }
     fn break_wrap(&mut self, y: usize) {
         let p = self.physical(y);
         self.lines[p].0 &= !Extent::WRAP;
@@ -700,7 +709,7 @@ impl Screen {
             if self.bottom == self.rows && self.top == 0 {
                 self.clear_tail()
             }
-            self.scroll(self.top, false, 1)
+            self.scroll_region(false, 1)
         } else {
             self.y = (self.y + 1).min(self.rows - 1)
         }
@@ -1232,7 +1241,7 @@ impl Screen {
             b'M' => {
                 if self.y == self.top {
                     // RI at the margin scrolls in place, like SD.
-                    self.scroll(self.top, true, 1)
+                    self.scroll_region(true, 1)
                 } else {
                     self.pending = false;
                     self.y = self.y.saturating_sub(1)
@@ -1464,7 +1473,7 @@ impl Screen {
                 if action == 'S' {
                     self.break_wrap(self.bottom - 1);
                 }
-                self.scroll(self.top, action == 'T', n)
+                self.scroll_region(action == 'T', n)
             }
             'r' => {
                 let end = if b == 0 { h } else { b };

@@ -201,7 +201,7 @@ impl Screen {
                 if bottom != self.bottom || self.y < self.top + n {
                     return false;
                 }
-                self.scroll(self.top, false, n);
+                self.scroll_region(false, n);
                 self.y -= n;
             }
             let x = self.x;

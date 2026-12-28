@@ -9,9 +9,9 @@ fn clip(im: &Layer<'_>, area: Rect) -> Option<Rect> {
     let y = pad as isize + im.y;
     let r = Rect {
         x: x.max(area.x),
-        y: (y.max(0) as usize).max(area.y),
+        y: ((y + im.visible_y.start as isize).max(0) as usize).max(area.y),
         right: (x + im.width).min(area.right),
-        bottom: ((y + im.height as isize).max(0) as usize).min(area.bottom),
+        bottom: ((y + im.visible_y.end as isize).max(0) as usize).min(area.bottom),
     };
     (r.x < r.right && r.y < r.bottom).then_some(r)
 }
@@ -485,4 +485,38 @@ fn sparse_scaled_alpha_matches_center_sampling() {
             assert_eq!(dst[y * 128 + x], over(0x80808080, &layer.rgba[i..], true));
         }
     }
+}
+
+// Keep an image's original sampling grid when a scroll
+// clips off half of it, including on the next scroll in reverse.
+#[test]
+fn scroll_region_clips_scaled_picture() {
+    let mut s = Screen::new(8, 6);
+    let mut parser = trout::Parser::new();
+    parser.advance(
+        &mut s,
+        b"\x1b[2;5r\x1b[2;1H\x1b_Ga=T,i=7,f=24,s=1,v=2,c=1,r=2,C=1;/wAAAP8A\x1b\\",
+    );
+    let check = |s: &Screen, rows: std::ops::Range<usize>, color| {
+        let mut pixels = vec![0; 88 * 128];
+        composite(s, &mut pixels, 88, &Plan::one(grid(s)), true);
+        for y in 0..128 {
+            assert_eq!(
+                pixels[y * 88 + 4],
+                if rows.contains(&y) { color } else { 0 },
+                "y={y}"
+            );
+        }
+    };
+    parser.advance(&mut s, b"\x1b[5;1H\n");
+    check(&s, 24..44, 0xff00ff00);
+    parser.advance(&mut s, b"\x1b[2;1H\x1bM");
+    check(&s, 44..64, 0xff00ff00);
+    parser.advance(&mut s, b"\x1b[99S");
+    assert_eq!(s.images.layers().count(), 0);
+    parser.advance(
+        &mut s,
+        b"\x1b[4;1H\x1b_Ga=p,i=7,c=1,r=2,C=1\x1b\\\x1b[2;1H\x1bM",
+    );
+    check(&s, 84..104, 0xffff0000);
 }

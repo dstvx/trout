@@ -83,7 +83,8 @@ fn picture(s: &Screen, size: (u32, u32)) -> Option<(trout::graphics::Layer<'_>, 
     }
     let mut layers = s.images.layers();
     let im = layers.next()?;
-    if layers.next().is_some() || im.y < 0 {
+    // A clipped placement needs the software sampling origin.
+    if layers.next().is_some() || im.y < 0 || im.visible_y != (0..im.height) {
         return None;
     }
     let a = trout::appearance();

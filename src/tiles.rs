@@ -167,6 +167,7 @@ fn exact_levels() {
             y: 0,
             width: 516 / f,
             height: 260 / f,
+            visible_y: 0..260 / f,
             stride: 516,
             source_width: 516,
             source_height: 260,

@@ -43,6 +43,9 @@ struct Image {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Placement {
+    // Half-open row limits relative to the original placement anchor.
+    // Retain the original source and scale even for a subpixel source crop.
+    clip_rows: [u32; 2],
     pid: u32,
     z: i32,
     crop: [u32; 4],
@@ -542,6 +545,7 @@ impl Screen {
         };
         g.moved = true;
         let placement = Placement {
+            clip_rows: [0, u32::MAX],
             crop: region,
             z: c.z,
             pid: c.pid,
@@ -593,6 +597,16 @@ fn crop([x, y, w, h]: [u32; 4], im: &Image) -> Outcome<[u32; 4]> {
 }
 
 impl Placement {
+    fn visible(&self, height: u32) -> std::ops::Range<usize> {
+        let pitch = crate::appearance().pitch as u32;
+        let offset = |row: u32| {
+            row.saturating_mul(pitch)
+                .saturating_sub(self.y as u32)
+                .min(height) as usize
+        };
+        offset(self.clip_rows[0])..offset(self.clip_rows[1])
+    }
+
     fn rect(&self, viewport: i32) -> (u32, i32, u32, u32) {
         let ui = crate::appearance();
         let x = (self.col * ui.width as u32).saturating_add(self.x);
@@ -636,6 +650,44 @@ impl Graphics {
             }
         }
     }
+    pub(crate) fn scroll_region(&mut self, top: usize, bottom: usize, down: bool, count: usize) {
+        if self.placements.is_empty() {
+            return;
+        }
+        let pitch = crate::appearance().pitch as i64;
+        let delta = count.min(bottom - top) as i32 * if down { 1 } else { -1 };
+        let mut moved = false;
+        let before = self.placements.len();
+        self.placements.retain_mut(|p| {
+            // Placeholder placements are regenerated from their text cells.
+            if p.generated {
+                return false;
+            }
+            let (_, y, _, h) = p.rect(0);
+            let visible = p.visible(h);
+            if i64::from(y) + (visible.start as i64) < top as i64 * pitch
+                || i64::from(y) + visible.end as i64 > bottom as i64 * pitch
+            {
+                return true;
+            }
+            moved = true;
+            p.row += delta;
+            let limit = |edge: usize| (edge as i32 - p.row).max(0) as u32;
+            if down {
+                p.clip_rows[1] = p.clip_rows[1].min(limit(bottom));
+            } else {
+                p.clip_rows[0] = p.clip_rows[0].max(limit(top));
+            }
+            !p.visible(h).is_empty()
+        });
+        if moved || self.placements.len() != before {
+            self.moved = true;
+            self.stripe = None;
+            if self.placements.len() != before {
+                self.collect_preview();
+            }
+        }
+    }
     pub(crate) fn scroll(&mut self, dy: i32, history: usize) {
         if self.placements.is_empty() {
             return;
@@ -650,7 +702,7 @@ impl Graphics {
         let n = self.placements.len();
         self.placements.retain(|p| {
             let (_, y, _, h) = p.rect(history as i32);
-            !p.generated && y as i64 + h as i64 > 0 && p.row < 65536
+            !p.generated && y as i64 + p.visible(h).end as i64 > 0 && p.row < 65536
         });
         if n != self.placements.len() {
             self.collect_preview()
@@ -677,7 +729,8 @@ impl Graphics {
                     return false;
                 }
                 let (_, y, _, h) = p.rect(self.viewport);
-                (y as i64) < bottom && y as i64 + h as i64 > 0
+                let span = p.visible(h);
+                y as i64 + (span.start as i64) < bottom && y as i64 + span.end as i64 > 0
             });
             #[cfg(feature = "cold-images")]
             if im.png.is_none() {
@@ -734,7 +787,7 @@ impl Graphics {
             .iter()
             .map(|p| {
                 (
-                    hist.saturating_add_signed(p.row as isize),
+                    hist.saturating_add_signed(p.row as isize + p.clip_rows[0] as isize),
                     p.col as usize,
                     None,
                 )
@@ -749,7 +802,7 @@ impl Graphics {
     ) {
         for (p, (_, _, pos)) in self.placements.iter_mut().zip(positions) {
             if let Some((row, col)) = pos {
-                p.row = *row as i32 - top as i32;
+                p.row = *row as i32 - top as i32 - p.clip_rows[0] as i32;
                 p.col = *col as u32;
             }
         }
@@ -759,7 +812,7 @@ impl Graphics {
         self.moved |= !self.placements.is_empty();
         self.placements.retain(|p| {
             let (_, y, _, h) = p.rect(0);
-            !p.generated && y as i64 + h as i64 <= 0
+            !p.generated && y as i64 + p.visible(h).end as i64 <= 0
         });
         self.collect_preview()
     }
@@ -780,6 +833,7 @@ impl Graphics {
                 y: y as isize,
                 width: w as usize,
                 height: h as usize,
+                visible_y: p.visible(h),
                 source_width: p.crop[2] as usize,
                 source_height: p.crop[3] as usize,
                 stride: im.width as usize,
@@ -799,6 +853,7 @@ pub struct Layer<'a> {
     pub width: usize,
     pub height: usize,
     pub stride: usize,
+    pub visible_y: std::ops::Range<usize>,
     pub source_width: usize,
     pub source_height: usize,
     pub solid: bool,
@@ -1204,4 +1259,28 @@ fn packet_splits_preserve_partial_pixels() {
         want[split] = 0;
         assert_eq!(suffix, want);
     }
+}
+
+#[test]
+fn partial_scroll_keeps_crossing_and_outside_images_stationary() {
+    let mut s = Screen::new(8, 8);
+    let mut parser = crate::Parser::new();
+    s.graphics(b"a=t,i=8,f=24,s=1,v=1;/wAA");
+    for row in [1, 2, 4, 6, 8] {
+        parser.advance(&mut s, format!("\x1b[{row};1H").as_bytes());
+        s.graphics(b"a=p,i=8,c=1,r=2,C=1");
+    }
+    let rows = |s: &Screen| {
+        s.images
+            .placements
+            .iter()
+            .map(|p| p.row)
+            .collect::<Vec<_>>()
+    };
+    parser.advance(&mut s, b"\x1b[3;6r\x1b[4;1H\x1b[L\x1b[M");
+    assert_eq!(rows(&s), [0, 1, 3, 5, 7]);
+    parser.advance(&mut s, b"\x1b[6;1H\x1bD");
+    assert_eq!(rows(&s), [0, 1, 2, 5, 7]);
+    parser.advance(&mut s, b"\x1b[99T");
+    assert_eq!(rows(&s), [0, 1, 5, 7]);
 }
