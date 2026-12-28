@@ -521,6 +521,49 @@ fn vertical_motion_respects_directional_scroll_margins() {
 }
 
 #[test]
+fn application_modes_cross_screen_switches() {
+    for mode in [47, 1047, 1049] {
+        for mouse in [1000, 1002, 1003] {
+            for enter in [true, false] {
+                let switch = format!("\x1b[?{mode}{}", if enter { 'h' } else { 'l' });
+                let setup = if enter {
+                    String::new()
+                } else {
+                    format!("\x1b[?{mode}h")
+                };
+                let seq = format!(
+                    "{setup}\x1b[?25l\x1b[?1;{mouse};1006;2004h\x1b[4h{switch}\x1b[?25$p\x1b[?{mouse}$p\x1b[?2004$p"
+                );
+                for cut in 0..=seq.len() {
+                    let mut s = Screen::new(8, 3);
+                    let mut p = Parser::new();
+                    p.advance(&mut s, &seq.as_bytes()[..cut]);
+                    p.advance(&mut s, &seq.as_bytes()[cut..]);
+                    assert_eq!(
+                        s.replies,
+                        format!("\x1b[?25;2$y\x1b[?{mouse};1$y\x1b[?2004;1$y").as_bytes()
+                    );
+                    assert!(s.application && s.sgr_mouse && s.bracketed && !s.visible);
+                    p.advance(&mut s, b"ab\rX");
+                    assert_eq!(row(&s, 0), "Xab");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tui_mode_resets_reach_the_shell() {
+    let mut s = Screen::new(8, 3);
+    Parser::new().advance(
+        &mut s,
+        b"\x1b[?25l\x1b[?1;1002;1006;2004h\x1b[?1049h\x1b[?25h\x1b[?1;1002;1006;2004l\x1b[?1049l",
+    );
+    assert!(s.visible && !s.application && !s.sgr_mouse && !s.bracketed);
+    assert_eq!(s.mouse, 0);
+}
+
+#[test]
 fn shifting_cells_breaks_displaced_wrap() {
     for (command, first) in [("P", "acd"), ("@", "a bc")] {
         let mut s = Screen::new(4, 4);

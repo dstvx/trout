@@ -156,7 +156,9 @@ fn alternate_restores_resize_and_paste() {
     p.advance(&mut s, b"\x1b[?1049l");
     assert_eq!(line(&s, 0), "shell     ");
     assert_eq!((s.x, s.y), (5, 0));
-    assert!(!s.alternate() && s.mouse == 0);
+    assert!(!s.alternate() && s.mouse == 1002 && s.sgr_mouse);
+    p.advance(&mut s, b"\x1b[?1002;1006l");
+    assert!(s.mouse == 0 && !s.sgr_mouse);
     let mut out = vec![];
     s.paste(b"hello\n\x1b[201~", &mut out);
     assert_eq!(out, b"\x1b[200~hello\r[201~\x1b[201~");

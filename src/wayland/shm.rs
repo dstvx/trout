@@ -1205,7 +1205,7 @@ fn incremental_pixels_match_repaint() -> Result<()> {
     let mut rebuilt = pixels.clone();
     for i in 0..100 {
         match i % 10 {
-            0 => parser.advance(&mut s, b"abc\x1b[31mXYZ\x1b[m"),
+            0 => parser.advance(&mut s, b"\x1b[?25habc\x1b[31mXYZ\x1b[m"),
             1 => parser.advance(&mut s, b"\x1b[2;4H\x1b[6 q"),
             2 => renderer.cursor_off = true,
             3 => {
@@ -1217,7 +1217,11 @@ fn incremental_pixels_match_repaint() -> Result<()> {
             6 => s.browse(1),
             7 => s.browse(-1),
             8 => parser.advance(&mut s, b"\x1b[?1049h\x1b[?25l!"),
-            _ => parser.advance(&mut s, b"\x1b[?1049l"),
+            _ => {
+                parser.advance(&mut s, b"\x1b[?1049l");
+                // Visibility survives the switch until the shell shows its cursor.
+                assert!(!s.visible);
+            }
         }
         let plan = renderer.render((208, 108), &mut s, &mut text, &mut pixels, i == 0);
         if i % 10 == 2 {

@@ -568,6 +568,19 @@ impl Screen {
     pub fn alternate(&self) -> bool {
         self.primary.is_some()
     }
+    // These modes belong to the terminal session. An application can
+    // enable them before changing grids and reset them on either side.
+    fn inherit_modes(&mut self, from: &Self) {
+        self.unfocused = from.unfocused;
+        self.visible = from.visible;
+        self.application = from.application;
+        self.mouse = from.mouse;
+        self.sgr_mouse = from.sgr_mouse;
+        self.bracketed = from.bracketed;
+        self.modes.vt.insert = from.modes.vt.insert;
+        self.modes.focus = from.modes.focus;
+        self.modes.sync = from.modes.sync;
+    }
     pub(crate) fn switch(&mut self, on: bool) {
         if on == self.alternate() {
             return;
@@ -589,13 +602,9 @@ impl Screen {
                 alt.saved_pending = pending && x + 1 == self.cols;
                 alt.modes.vt.saved = state;
             }
-            alt.unfocused = self.unfocused;
-            alt.modes.focus = self.modes.focus;
-            alt.application = self.application;
+            alt.inherit_modes(self);
             alt.blink = self.blink;
             alt.cursor_shape = self.cursor_shape;
-            alt.bracketed = self.bracketed;
-            alt.modes.sync = self.modes.sync;
             alt.replies = std::mem::take(&mut self.replies);
             let main = std::mem::replace(self, alt);
             self.primary = Some(Box::new(main));
@@ -606,9 +615,7 @@ impl Screen {
                 self.modes.vt.saved,
             )));
             main.zoom_grid(self.cols, self.rows);
-            main.unfocused = self.unfocused;
-            main.modes.focus = self.modes.focus;
-            main.modes.sync = self.modes.sync;
+            main.inherit_modes(self);
             main.replies = std::mem::take(&mut self.replies);
             #[cfg(feature = "images")]
             {
