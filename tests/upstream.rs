@@ -564,6 +564,21 @@ fn tui_mode_resets_reach_the_shell() {
 }
 
 #[test]
+fn tab_after_full_row_preserves_pending_wrap() {
+    for cols in 1..=20 {
+        let data = format!("{}\tB", "a".repeat(cols));
+        for cut in 0..=data.len() {
+            let mut s = Screen::new(cols, 3);
+            let mut p = Parser::new();
+            p.advance(&mut s, &data.as_bytes()[..cut]);
+            p.advance(&mut s, &data.as_bytes()[cut..]);
+            assert_eq!(row(&s, 0), "a".repeat(cols));
+            assert_eq!(row(&s, 1), "B");
+        }
+    }
+}
+
+#[test]
 fn shifting_cells_breaks_displaced_wrap() {
     for (command, first) in [("P", "acd"), ("@", "a bc")] {
         let mut s = Screen::new(4, 4);
@@ -648,5 +663,57 @@ fn reverse_index_preserves_pending_wrap_at_margin() {
         let mut s = Screen::new(4, 5);
         Parser::new().advance(&mut s, format!("\x1b[2;4r\x1b[{y};1Habcd\x1bMX").as_bytes());
         assert_eq!((s.x, s.y), (x, next - 1));
+    }
+}
+
+#[test]
+fn tab_padding_survives_reflow_and_edits() {
+    for (edit, expected) in [
+        ("", "abc\tZ"),
+        ("\x1b[1;5H  Q", "abc\t  Q Z"),
+        ("\x1b[1;4H!", "abc!    Z"),
+    ] {
+        let mut s = Screen::new(20, 8);
+        let mut p = Parser::new();
+        p.advance(&mut s, b"abc\tZ");
+        p.advance(&mut s, edit.as_bytes());
+        for cols in [20, 4, 3, 2, 5, 20] {
+            s.resize(cols, 8);
+            s.select(Some((0, 8 * cols - 1)));
+            assert_eq!(s.selected(), expected, "{cols} columns, {edit:?}");
+            #[cfg(feature = "desktop")]
+            {
+                let mut text = String::new();
+                s.visit_text(0, 8, |_, c| text.push(c));
+                assert_eq!(text.trim_end(), expected);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn split_tab_in_scrollback() {
+    let mut s = Screen::new(20, 3);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"a\t  \r\nb\r\nc\r\nd");
+    for cols in [3, 5, 20] {
+        s.resize(cols, 3);
+        s.select_absolute(Some((0, usize::MAX)), false);
+        assert_eq!(s.selected(), "a\t  \nb\nc\nd");
+    }
+}
+
+#[test]
+fn custom_tab_stop_preserves_default_stops() {
+    for (input, col) in [
+        ("\x1b[1;30H\x1b[g\r\t", 8),
+        ("\x1b[1;4H\x1bH\r\t", 3),
+        ("\x1b[1;4H\x1bH\r\t\t", 8),
+        ("\x1b[3g\t", 39),
+    ] {
+        let mut s = Screen::new(40, 2);
+        Parser::new().advance(&mut s, input.as_bytes());
+        assert_eq!(s.x, col);
     }
 }

@@ -98,7 +98,7 @@ impl<'a> Shaper<'a> {
                     break;
                 }
                 if c.layout() != 0
-                    || c.ch == '\t'
+                    || matches!(c.ch, '\t' | Cell::TAB_PAD)
                     || c.ch == ' '
                     || matches!(c.ch, '─' | '━')
                     || c.ch == '\0'

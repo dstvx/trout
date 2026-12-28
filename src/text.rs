@@ -727,7 +727,7 @@ impl<'a> Text<'a> {
                         };
                     }
                     let relative = if layout == 0
-                        && matches!(ch, ' ' | '\t')
+                        && matches!(ch, ' ' | '\t' | Cell::TAB_PAD)
                         && mark == '\0'
                         && key.3 & !Style::ITALIC == 0
                     {

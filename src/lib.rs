@@ -1172,7 +1172,7 @@ impl Screen {
                 self.goto(self.cols - 1, self.y - 1)
             }
             8 => self.goto(self.x.saturating_sub(1), self.y),
-            9 => self.horizontal_tab(),
+            9 if !self.pending => self.horizontal_tab(),
             14 | 15 => self.modes.vt.charset.bank = usize::from(b == 14),
             10..=12 => {
                 if self.newline_mode() {

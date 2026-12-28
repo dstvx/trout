@@ -45,6 +45,11 @@ pub(super) struct Vt {
     cleared: bool,
 }
 
+impl Cell {
+    // VT is executed as a control and never printed. Like HT, this
+    // marker fits in the ASCII history codec without widening a cell.
+    pub const TAB_PAD: char = '\x0b';
+}
 impl Screen {
     pub fn newline_mode(&self) -> bool {
         self.modes.vt.newline
@@ -101,7 +106,15 @@ impl Screen {
         let p = self.physical(self.y);
         if self.x > x && x >= self.lines[p].end() && self.row(self.y)[x] == Cell::default() {
             self.lines[p].write(x + 1);
-            self.touch(self.y, x + 1)[x].ch = '\t';
+            let end = self.x;
+            let row = self.touch(self.y, end);
+            row[x].ch = '\t';
+            for cell in &mut row[x + 1..end] {
+                if *cell != Cell::default() {
+                    break;
+                }
+                cell.ch = Cell::TAB_PAD;
+            }
         }
     }
     pub(super) fn tab(&mut self, count: usize, back: bool) {

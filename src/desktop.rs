@@ -147,7 +147,9 @@ impl Screen {
         anchor: Option<u8>,
         mut visit: impl FnMut(usize, char),
     ) {
+        let mut trailing_tab = false;
         for y in first..last.min(self.history_len() + self.rows) {
+            let mut tab = std::mem::take(&mut trailing_tab);
             #[cfg(feature = "indexed-history")]
             if _required != 0
                 && self.absent(y, _required)
@@ -190,7 +192,7 @@ impl Screen {
             }
             let row = self.absolute_row(y);
             let extent = self.extent(y);
-            for (x, c) in self.text_cells(&row, 0..extent.end().min(row.len())) {
+            for (x, c) in Self::text_cells(&row, 0..extent.end().min(row.len()), &mut tab) {
                 if c.ch == '\0' {
                     continue;
                 }
@@ -204,6 +206,7 @@ impl Screen {
                     visit(i, c.mark)
                 }
             }
+            trailing_tab = tab && extent.wrapped();
             if !extent.wrapped() {
                 visit((y + 1) * self.cols - 1, '\n')
             }
@@ -581,7 +584,7 @@ fn search_oracle() {
         for y in 0..s.history_len() + s.rows {
             let row = s.absolute_row(y);
             let ext = s.extent(y);
-            for (x, c) in s.text_cells(&row, 0..ext.end().min(row.len())) {
+            for (x, c) in Screen::text_cells(&row, 0..ext.end().min(row.len()), &mut false) {
                 chars.push((y * s.cols + x, c.ch.to_ascii_lowercase()))
             }
             if !ext.wrapped() {

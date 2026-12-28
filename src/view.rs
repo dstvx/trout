@@ -1034,25 +1034,23 @@ impl Screen {
         start..end
     }
 
-    // Preserve literal tabs in copied and searched text without including
-    // their display padding. Never hide glyphs written back into the gap.
+    // Suppress only intact padding following a selected tab, including
+    // across soft wraps. Overwritten or unselected tabs leave plain spaces.
     pub(crate) fn text_cells<'a>(
-        &'a self,
         row: &'a [Cell],
         span: std::ops::Range<usize>,
-    ) -> impl Iterator<Item = (usize, &'a Cell)> {
-        let mut skip = 0;
+        tab: &'a mut bool,
+    ) -> impl Iterator<Item = (usize, Cell)> + 'a {
         span.filter_map(move |x| {
-            let c = &row[x];
-            if c.continuation() || (x < skip && *c == Cell::default()) {
-                return None;
+            let mut c = row[x];
+            if c.ch == Cell::TAB_PAD {
+                if *tab {
+                    return None;
+                }
+                c.ch = ' ';
             }
-            skip = if c.ch == '\t' {
-                self.tab_target(x, 1, false)
-            } else {
-                0
-            };
-            Some((x, c))
+            *tab = c.ch == '\t';
+            (!c.continuation()).then_some((x, c))
         })
     }
 
@@ -1067,6 +1065,7 @@ impl Screen {
         };
         let mut text = String::new();
         let mut previous = None;
+        let mut tab = false;
         for y in start / self.cols..=(end / self.cols).min(self.history_len() + self.rows - 1) {
             // Plain history has no wide continuations or tiles. Decode only
             // the selected byte interval, even on a very wide line.
@@ -1103,24 +1102,27 @@ impl Screen {
             };
             let span = ascii.map_or_else(|| self.span(y, &row), |v| 0..v.len());
             if span.is_empty() {
+                tab = false;
                 continue;
             }
             if let Some(last) = previous {
                 for i in last..y {
                     if self.rectangle || !self.extent(i).wrapped() {
+                        tab = false;
                         text.push('\n')
                     }
                 }
             }
             previous = Some(y);
             if let Some(bytes) = ascii {
+                tab = false;
                 text.push_str(std::str::from_utf8(bytes).unwrap());
                 if text.len() >= 16384 {
                     emit(std::mem::take(&mut text))
                 }
                 continue;
             }
-            for (_, c) in self.text_cells(&row, span) {
+            for (_, c) in Self::text_cells(&row, span, &mut tab) {
                 if c.ch != '\0' {
                     text.push(c.ch);
                     if let Some(t) = self.suffix(c.mark) {
