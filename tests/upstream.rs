@@ -1164,3 +1164,41 @@ fn edits_beyond_the_right_margin_leave_delayed_wrap_intact() {
         }
     }
 }
+
+#[test]
+fn text_selector_narrows_default_emoji_squares() {
+    for base in ["◽", "◾"] {
+        for selector in ["", "\u{fe0e}", "\u{fe0f}"] {
+            let mut s = Screen::new(8, 2);
+            let mut p = Parser::new();
+            p.advance(&mut s, base.as_bytes());
+            assert_eq!(s.x, 2);
+            p.advance(&mut s, selector.as_bytes());
+            p.advance(&mut s, b"X");
+            let width = if selector == "\u{fe0e}" { 1 } else { 2 };
+            assert_eq!(s.row(0)[width].ch, 'X');
+            assert_eq!(s.x, width + 1);
+        }
+    }
+}
+
+#[cfg(feature = "graphemes")]
+#[test]
+fn scaled_selector_advance_matches_complete_cluster() {
+    for cluster in ["◽\u{fe0e}", "◾\u{fe0e}", "ℹ\u{fe0f}", "★\u{fe0f}"] {
+        let (base, selector) = cluster.split_at(cluster.chars().next().unwrap().len_utf8());
+        let mut a = Screen::new(10, 4);
+        let mut b = Screen::new(10, 4);
+        Parser::new().advance(&mut a, format!("\x1b]66;s=2;{cluster}\x07").as_bytes());
+        Parser::new().advance(
+            &mut b,
+            format!("\x1b]66;s=2;{base}\x07{selector}").as_bytes(),
+        );
+        assert_eq!((a.x, a.y), (b.x, b.y), "{cluster}");
+        for y in 0..2 {
+            for (c, d) in a.row(y).iter().zip(b.row(y)) {
+                assert_eq!((c.ch, c.tile()), (d.ch, d.tile()), "{cluster}");
+            }
+        }
+    }
+}

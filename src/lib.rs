@@ -871,14 +871,17 @@ impl Screen {
             bytes = &bytes[n..];
         }
     }
-    // VS16 changes the advance only for emoji presentation sequences.
-    // Reuse the same width data as explicit clusters without allocating.
-    fn emoji_presentation(ch: char) -> bool {
+    // Keep the terminal's existing text fallback for pictographs. For other
+    // bases use the same Unicode data as explicitly sized clusters.
+    fn presentation_width(ch: char, selector: char) -> usize {
         use unicode_width::UnicodeWidthStr;
-        let mut buf = [0; 7];
+        if selector == '\u{fe0e}' && Self::emoji(ch) {
+            return 1;
+        }
+        let mut buf = [0; 8];
         let n = ch.encode_utf8(&mut buf).len();
-        '\u{fe0f}'.encode_utf8(&mut buf[n..]);
-        std::str::from_utf8(&buf[..n + 3]).unwrap().width() == 2
+        let end = n + selector.encode_utf8(&mut buf[n..]).len();
+        std::str::from_utf8(&buf[..end]).unwrap().width()
     }
     fn emoji(ch: char) -> bool {
         matches!(ch,'\u{1f000}'..='\u{1faff}'|'\u{2600}'..='\u{27ff}')
@@ -1090,8 +1093,7 @@ impl Screen {
                 if first_selector
                     && ch == '\u{fe0e}'
                     && c.wide
-                    && (Self::emoji(c.ch)
-                        || matches!(c.ch, '⌚' | '⌛' | '⏩'..='⏬' | '⭐' | '⭕'))
+                    && Self::presentation_width(c.ch, ch) == 1
                 {
                     self.touch(self.y, x + 1)[x].wide = false;
                     if self.modes.vt.insert {
@@ -1128,7 +1130,9 @@ impl Screen {
                     && (flag
                         || spacing == 1
                         || ch == '\u{20e3}'
-                        || (first_selector && ch == '\u{fe0f}' && Self::emoji_presentation(c.ch)))
+                        || (first_selector
+                            && ch == '\u{fe0f}'
+                            && Self::presentation_width(c.ch, ch) == 2))
                 {
                     if x + 1 == self.cols {
                         if self.wrap {

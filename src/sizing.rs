@@ -306,14 +306,8 @@ impl Screen {
             return true;
         };
         let units = match ch {
-            '\u{fe0e}' if !c.fixed() && w == 2 && Self::emoji(c.ch) => 1,
-            '\u{fe0f}'
-                if !c.fixed()
-                    && w == 1
-                    && (Self::emoji(c.ch) || matches!(c.ch, '▶' | '◀' | '©' | '®')) =>
-            {
-                2
-            }
+            '\u{fe0e}' if !c.fixed() && w == 2 && Self::presentation_width(c.ch, ch) == 1 => 1,
+            '\u{fe0f}' if !c.fixed() && w == 1 && Self::presentation_width(c.ch, ch) == 2 => 2,
             _ => w,
         };
         c.mark = mark;
