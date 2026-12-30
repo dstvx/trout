@@ -327,6 +327,9 @@ impl Parser {
                 }
                 continue;
             }
+            if b < 32 && s.modes.vt.insert {
+                s.insert_edge = None;
+            }
             match b {
                 27 => {
                     self.state = Escape;

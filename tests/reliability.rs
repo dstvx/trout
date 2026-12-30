@@ -207,3 +207,34 @@ fn shared_vt_oracle() {
         }
     }
 }
+
+// The terminal receives the base and selector separately. Compare its final
+// advance to that of the complete sequence for initially single-cell bases.
+#[test]
+fn split_emoji_selector_matches_cluster_width() {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    let mut checked = 0;
+    for base in (0x20..=0x2fff)
+        .chain(0x1f000..=0x1faff)
+        .filter_map(char::from_u32)
+    {
+        if base.width() != Some(1) {
+            continue;
+        }
+        let mut screen = Screen::new(8, 2);
+        let mut parser = Parser::new();
+        parser.advance(&mut screen, base.encode_utf8(&mut [0; 4]).as_bytes());
+        if screen.x != 1 || screen.row(0)[0].wide {
+            continue;
+        }
+        parser.advance(&mut screen, "\u{fe0f}".as_bytes());
+        assert_eq!(
+            screen.x,
+            format!("{base}\u{fe0f}").width(),
+            "U+{:04X}",
+            base as u32
+        );
+        checked += 1;
+    }
+    assert!(checked > 12000);
+}

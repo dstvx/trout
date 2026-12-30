@@ -24,6 +24,7 @@ impl Screen {
         if (cols, rows) == (self.cols, self.rows) {
             return None;
         }
+        self.insert_edge = None;
         if self.top != 0 || self.bottom != self.rows {
             self.resize_clipped(cols, rows);
             return None;

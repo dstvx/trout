@@ -944,6 +944,56 @@ fn reflow_preserves_saved_cursor_when_rows_below_overflow() {
     assert_eq!(s.row(s.y)[s.x].ch, 'i');
 }
 
+#[test]
+fn insert_mode_tracks_selector_width_across_writes() {
+    for (cluster, width) in [("❤️", 2), ("⌚\u{fe0e}", 1)] {
+        for cut in 0..=cluster.len() {
+            for suffix in ["bcd", "界d"] {
+                let mut s = Screen::new(6, 2);
+                let mut p = Parser::new();
+                p.advance(&mut s, format!("a{suffix}\x1b[2G\x1b[4h").as_bytes());
+                p.advance(&mut s, &cluster.as_bytes()[..cut]);
+                p.advance(&mut s, &cluster.as_bytes()[cut..]);
+                assert_eq!(s.x, 1 + width);
+                s.select(Some((0, 5)));
+                assert_eq!(s.selected(), format!("a{cluster}{suffix}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn shrinking_insert_restores_the_clipped_right_edge() {
+    let cluster = "⌚\u{fe0e}";
+    for (suffix, kept) in [
+        ("bcd", "bcd"),
+        ("bcde", "bcd"),
+        ("bc ", "bc "),
+        ("b界", "b界"),
+        ("b界e", "b界"),
+        ("bc界", "bc"),
+        ("bce\u{301}", "bce\u{301}"),
+    ] {
+        for split in 0..=cluster.len() {
+            let mut s = Screen::new(5, 2);
+            let mut p = Parser::new();
+            p.advance(
+                &mut s,
+                format!("a\x1b[1;31m{suffix}\x1b[m\x1b[2G\x1b[4h").as_bytes(),
+            );
+            let before = s.row(0).to_vec();
+            p.advance(&mut s, &cluster.as_bytes()[..split]);
+            p.advance(&mut s, &cluster.as_bytes()[split..]);
+            assert_eq!((s.x, s.y, s.wrap_pending()), (2, 0, false));
+            if suffix != "bc界" {
+                assert_eq!(&s.row(0)[2..], &before[1..4], "{suffix:?} split {split}");
+            }
+            s.select(Some((0, 4)));
+            assert_eq!(s.selected(), format!("a{cluster}{kept}"));
+        }
+    }
+}
+
 #[cfg(feature = "history")]
 #[test]
 fn primary_reflow_through_one_column() {
@@ -990,6 +1040,22 @@ fn erased_page_does_not_join_wrapped_history_on_resize() {
                 assert_eq!(row(&s, s.y), "");
                 assert!(s.history_len() > 0);
             }
+        }
+    }
+}
+
+#[test]
+fn emoji_selector_only_widens_eligible_symbols() {
+    for (symbols, width) in [("ℹ↩↪⌨⏏⏭⏮⏯⏱⏲⏸⏹⏺◻◼⤴⤵#*0123456789❤", 2), ("x★☆☇☟☡", 1)]
+    {
+        for ch in symbols.chars() {
+            let mut s = Screen::new(6, 2);
+            let mut p = Parser::new();
+            p.advance(&mut s, ch.encode_utf8(&mut [0; 4]).as_bytes());
+            p.advance(&mut s, "\u{fe0f}X".as_bytes());
+            assert_eq!(s.row(0)[width].ch, 'X', "{ch}");
+            assert_eq!(s.row(0)[0].wide, width == 2);
+            assert_eq!(s.x, width + 1);
         }
     }
 }

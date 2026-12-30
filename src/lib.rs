@@ -279,6 +279,8 @@ pub struct Screen {
     pub cursor_shape: CursorShape,
     saved_pending: bool,
     last_graphic: Option<(char, char)>,
+    // A following VS15 can reduce a two-column insertion to one.
+    insert_edge: Option<Cell>,
     #[cfg(feature = "blink")]
     saved_blink: Option<bool>,
     pub application: bool,
@@ -332,6 +334,7 @@ impl Screen {
             cursor_shape: appearance().cursor,
             saved_pending: false,
             last_graphic: None,
+            insert_edge: None,
             #[cfg(feature = "blink")]
             saved_blink: None,
             blink: cfg!(feature = "blink"),
@@ -819,6 +822,7 @@ impl Screen {
             let x = self.x;
             let n = bytes.len().min(self.cols - x);
             if self.modes.vt.insert {
+                self.insert_edge = None;
                 self.shift(true, n)
             }
             let end = x + n;
@@ -840,6 +844,15 @@ impl Screen {
             self.x = end.min(self.cols - 1);
             bytes = &bytes[n..];
         }
+    }
+    // VS16 changes the advance only for emoji presentation sequences.
+    // Reuse the same width data as explicit clusters without allocating.
+    fn emoji_presentation(ch: char) -> bool {
+        use unicode_width::UnicodeWidthStr;
+        let mut buf = [0; 7];
+        let n = ch.encode_utf8(&mut buf).len();
+        '\u{fe0f}'.encode_utf8(&mut buf[n..]);
+        std::str::from_utf8(&buf[..n + 3]).unwrap().width() == 2
     }
     fn emoji(ch: char) -> bool {
         matches!(ch,'\u{1f000}'..='\u{1faff}'|'\u{2600}'..='\u{27ff}')
@@ -1054,9 +1067,29 @@ impl Screen {
                     && (Self::emoji(c.ch)
                         || matches!(c.ch, '⌚' | '⌛' | '⏩'..='⏬' | '⭐' | '⭕'))
                 {
-                    let row = self.touch(self.y, x + 2);
-                    row[x].wide = false;
-                    row[x + 1] = Cell::default();
+                    self.touch(self.y, x + 1)[x].wide = false;
+                    if self.modes.vt.insert {
+                        // The base inserted two cells. Close the extra gap.
+                        self.goto(x + 1, self.y);
+                        self.shift(false, 1);
+                        if let Some(edge) = self.insert_edge.take() {
+                            let end = self.cols;
+                            let row = self.edit(self.y);
+                            row[end - 1 - usize::from(edge.wide)] = edge;
+                            if edge.wide {
+                                row[end - 1] = Cell {
+                                    ch: '\0',
+                                    mark: '\0',
+                                    wide: false,
+                                    ..edge
+                                };
+                            }
+                            let p = self.physical(self.y);
+                            self.lines[p].write(end);
+                        }
+                        return;
+                    }
+                    self.touch(self.y, x + 2)[x + 1] = Cell::default();
                     let p = self.physical(self.y);
                     if self.lines[p].end() == x + 2 {
                         self.lines[p].set(x + 1);
@@ -1064,15 +1097,12 @@ impl Screen {
                     self.goto(x + 1, self.y);
                     return;
                 }
-                if (flag
-                    || spacing == 1
-                    || ch == '\u{20e3}'
-                    || (first_selector
-                        && ch == '\u{fe0f}'
-                        && (Self::emoji(c.ch)
-                            || matches!(c.ch,'0'..='9'|'#'|'*'|'©'|'®'|'™'|'↔'..='↙'|'▶'|'◀'|'▪'|'▫'|'‼'|'⁉'|'Ⓜ'|'⬅'..='⬇'))))
-                    && !c.wide
+                if !c.wide
                     && self.cols >= 2
+                    && (flag
+                        || spacing == 1
+                        || ch == '\u{20e3}'
+                        || (first_selector && ch == '\u{fe0f}' && Self::emoji_presentation(c.ch)))
                 {
                     if x + 1 == self.cols {
                         if self.wrap {
@@ -1087,6 +1117,12 @@ impl Screen {
                             self.put_cell(cell, 2);
                         }
                         return;
+                    }
+                    if self.modes.vt.insert {
+                        // Make room for the continuation without overwriting
+                        // the first character of the displaced suffix.
+                        self.x = x + 1;
+                        self.shift(true, 1);
                     }
                     let row = self.touch(self.y, x + 3);
                     if row[x + 1].wide {
@@ -1138,6 +1174,22 @@ impl Screen {
             return;
         }
         if self.modes.vt.insert {
+            // Only the glyph ending at the penultimate column can fit
+            // after a one-cell shift but disappear after a two-cell shift.
+            self.insert_edge = if width == 2
+                && self.lines[self.physical(self.y)].end() >= self.cols - 1
+                && !self.has_tiles(self.y)
+            {
+                let cut = self.cols - 2;
+                let row = self.row(self.y);
+                match row[cut] {
+                    Cell { wide: true, .. } => None,
+                    Cell { ch: '\0', .. } => (cut > self.x).then(|| row[cut - 1]),
+                    cell => Some(cell),
+                }
+            } else {
+                None
+            };
             self.shift(true, width)
         }
         let x = self.x;
