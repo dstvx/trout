@@ -34,6 +34,8 @@ impl Extent {
     // Grid size is capped at 2^18 cells. Share one word across both fields.
     const FLAGS: u32 = 0xff00_0000;
     const WRAP: u32 = 1 << 31;
+    // A one-column row can retain one complete double-width glyph.
+    const SQUEEZED: u32 = 1 << 26;
     fn end(self) -> usize {
         (self.0 & !Self::FLAGS) as usize
     }
@@ -41,7 +43,7 @@ impl Extent {
         self.0 & Self::WRAP != 0
     }
     fn set(&mut self, end: usize) {
-        self.0 = (self.0 & Self::FLAGS) | end as u32;
+        self.0 = (self.0 & Self::FLAGS & !Self::SQUEEZED) | end as u32;
     }
     fn write(&mut self, end: usize) {
         self.set(end.max(self.end()))
@@ -1441,6 +1443,9 @@ impl Screen {
                     self.dirty.fill(true)
                 }
                 0 => {
+                    if (x, y) == (0, 0) {
+                        self.detach_history_wrap();
+                    }
                     self.clear_tail();
                     self.erase(y, x, w);
                     for r in y + 1..h {
@@ -1456,6 +1461,7 @@ impl Screen {
                 2 => {
                     #[cfg(feature = "images")]
                     self.images.clear();
+                    self.detach_history_wrap();
                     self.clear_tail();
                     self.modes.prompt = None;
                     if self.blank() == Cell::default() {

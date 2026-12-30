@@ -943,3 +943,53 @@ fn reflow_preserves_saved_cursor_when_rows_below_overflow() {
     p.advance(&mut s, b"\x1b[H\x1b8");
     assert_eq!(s.row(s.y)[s.x].ch, 'i');
 }
+
+#[cfg(feature = "history")]
+#[test]
+fn primary_reflow_through_one_column() {
+    for text in ["label", "a界bc", "   界e\u{301}", "ab界界c"] {
+        let mut s = Screen::new(12, 4);
+        let mut p = Parser::new();
+        p.advance(&mut s, format!("{text}\r\nz").as_bytes());
+        for width in [4, 1, 1, 12] {
+            s.resize(width, 4);
+            for y in 0..s.rows {
+                let mut trail = false;
+                for cell in s.row(y) {
+                    assert_eq!(trail, cell.ch == '\0');
+                    trail = cell.wide;
+                }
+                assert!(!trail);
+            }
+            s.select_absolute(Some((0, usize::MAX)), false);
+            assert_eq!(s.selected(), format!("{text}\nz"), "{width} cols");
+        }
+        assert_eq!(
+            s.row(0).iter().filter(|c| c.wide).count(),
+            text.matches('界').count()
+        );
+    }
+}
+
+#[cfg(all(feature = "history", feature = "graphemes"))]
+#[test]
+fn erased_page_does_not_join_wrapped_history_on_resize() {
+    for input in [
+        "12345678901234567890123456",
+        "\x1b]66;s=2;ab\x07\x1b]66;s=2;ab\x07\x1b]66;s=2;ab\x07",
+    ] {
+        for erase in ["\x1b[J", "\x1b[2J"] {
+            let mut s = Screen::new(5, 5);
+            let mut p = Parser::new();
+            p.advance(&mut s, input.as_bytes());
+            assert!(s.history_len() > 0);
+            p.advance(&mut s, format!("\x1b[H{erase}").as_bytes());
+            for (cols, rows) in [(5, 7), (7, 7), (3, 4)] {
+                s.resize(cols, rows);
+                assert_eq!((s.x, s.y), (0, 0), "{input:?} {erase:?}");
+                assert_eq!(row(&s, s.y), "");
+                assert!(s.history_len() > 0);
+            }
+        }
+    }
+}

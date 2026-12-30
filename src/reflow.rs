@@ -24,7 +24,7 @@ impl Screen {
         if (cols, rows) == (self.cols, self.rows) {
             return None;
         }
-        if cols < 2 || self.top != 0 || self.bottom != self.rows {
+        if self.top != 0 || self.bottom != self.rows {
             self.resize_clipped(cols, rows);
             return None;
         }
@@ -94,6 +94,10 @@ impl Screen {
             }
             (keep, limit)
         });
+        // Re-expand compressed pairs before using any cached line widths.
+        if self.cols == 1 && cols > 1 {
+            keep = 0;
+        }
         // A wrapped line must start in the same stream as its continuation.
         while keep > 0 && self.history.extents[keep - 1].wrapped() {
             keep -= 1;
@@ -139,7 +143,7 @@ impl Screen {
         // A cold ASCII page can supply visual rows as ranges. No character
         // array is materialized until a row is viewed, copied or searched.
         #[cfg(feature = "cold-history")]
-        while first < _limit {
+        while first < _limit && self.cols != 1 {
             let i = first - keep;
             let e = self.history.extents[i];
             let old = &self.history.lines[i];
@@ -257,7 +261,7 @@ impl Screen {
             if y == hist {
                 live_start = line;
             }
-            let extent = if y < hist {
+            let mut extent = if y < hist {
                 self.history.extents[y - keep]
             } else if y < live_end {
                 self.lines[self.physical(y - hist)]
@@ -270,6 +274,23 @@ impl Screen {
                 self.history.lines[y - keep].decode(usize::MAX)
             } else {
                 Cow::Borrowed(self.row(y - hist))
+            };
+            let expand = extent.0 & Extent::SQUEEZED != 0 && extent.end() == 1 && !row.is_empty();
+            let pair;
+            let row = if expand {
+                let lead = row[0];
+                pair = [
+                    Cell { wide: true, ..lead },
+                    Cell {
+                        ch: '\0',
+                        mark: '\0',
+                        ..lead
+                    },
+                ];
+                extent.set(2);
+                Cow::Borrowed(&pair[..])
+            } else {
+                row
             };
             let mut len = extent.end().min(row.len());
             // Retain background-only cells without making them copyable.
@@ -341,7 +362,7 @@ impl Screen {
             }
             let mut start = 0;
             loop {
-                if x == cols || (x + 1 == cols && start < len && row[start].wide) {
+                if x == cols || (cols > 1 && x + 1 == cols && start < len && row[start].wide) {
                     if mapped[0].is_some_and(|(cy, _)| line + reserved + 1 >= cy + rows) {
                         let p = next.physical(next.y);
                         next.lines[p].0 |= Extent::WRAP;
@@ -364,7 +385,10 @@ impl Screen {
                     next.lines[p].0 |= extent.0 & Extent::FLAGS & !Extent::WRAP;
                 }
                 let mut end = len.min(start + cols - x);
-                if end > start && row[end - 1].wide {
+                let squeeze = cols == 1 && end > start && row[start].wide;
+                if squeeze {
+                    end = (start + 2).min(len);
+                } else if end > start && row[end - 1].wide {
                     end -= 1;
                 }
                 let done = end == len || (end + 1 == len && row[end].wide);
@@ -383,11 +407,21 @@ impl Screen {
                         } else {
                             cols
                         };
+                        let old_x = if expand && old_x == 1 { 2 } else { old_x };
                         let pos = (x + old_x - start).min(limit);
                         mapped[index] = Some((line, pos));
                     }
                 }
-                if end > start {
+                if squeeze {
+                    let p = next.physical(next.y);
+                    next.touch(next.y, 1)[0] = Cell {
+                        wide: false,
+                        ..row[start]
+                    };
+                    next.lines[p].write(1);
+                    next.lines[p].0 |= Extent::SQUEEZED;
+                    x = 1;
+                } else if end > start {
                     let stop = x + end - start;
                     let p = next.physical(next.y);
                     next.touch(next.y, stop)[x..stop].copy_from_slice(&row[start..end]);
@@ -432,7 +466,9 @@ impl Screen {
         }
         // Spare rows on shrink belong below the live grid. Pulling earlier
         // history into them moves every application row, even after CSI S.
-        if cols <= self.cols && rows <= self.rows {
+        // Keep a cleared page empty on growth too, with its cursor at home.
+        let cleared = last == 0 && self.lines[self.physical(0)].end() == 0;
+        if cleared || (cols <= self.cols && rows <= self.rows) {
             let n = live_start.saturating_sub(line - next.y);
             if n > 0 {
                 next.scroll(0, false, n);

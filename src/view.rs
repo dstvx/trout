@@ -562,6 +562,21 @@ impl Screen {
             primary.reclaim()
         }
     }
+    // A full-page erase disconnects the visible page from an unfinished
+    // logical line in scrollback. Otherwise a resize joins the two again.
+    pub(crate) fn detach_history_wrap(&mut self) {
+        let h = &mut self.history;
+        if h.length() == h.extents.len()
+            && let Some(e) = h.extents.back_mut()
+            && e.wrapped()
+        {
+            e.0 &= !crate::Extent::WRAP;
+            #[cfg(feature = "geometry-index")]
+            if let Some(index) = &mut h.geometry {
+                index.truncate(h.extents.len() - 1);
+            }
+        }
+    }
     pub(crate) fn clear_tail(&mut self) {
         self.history.tail = Vec::new()
     }
