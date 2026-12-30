@@ -1098,3 +1098,20 @@ fn emoji_selector_only_widens_eligible_symbols() {
         }
     }
 }
+
+#[test]
+fn reset_preserves_replies_already_queued_for_the_pty() {
+    let input = b"\x1b[?1000;2004h\x1b[2;4H\x1b[6n\x1bc\x1b[6n";
+    for split in 0..=input.len() {
+        let mut s = Screen::new(8, 3);
+        let mut p = Parser::new();
+        let mut sent = Vec::new();
+        for chunk in [&input[..split], &input[split..]] {
+            p.advance(&mut s, chunk);
+            sent.append(&mut s.replies);
+        }
+        assert_eq!(sent, b"\x1b[2;4R\x1b[1;1R", "split {split}");
+        assert_eq!(s.mouse, 0);
+        assert!(!s.bracketed);
+    }
+}

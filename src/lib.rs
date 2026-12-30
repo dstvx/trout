@@ -1336,7 +1336,13 @@ impl Screen {
                     self.y = self.y.saturating_sub(1)
                 }
             }
-            b'c' => *self = Self::new(self.cols, self.rows),
+            b'c' => {
+                // RIS resets terminal state, including modes. Earlier replies
+                // belong to the PTY even when we read both in one batch.
+                let replies = std::mem::take(&mut self.replies);
+                *self = Self::new(self.cols, self.rows);
+                self.replies = replies;
+            }
             _ => (),
         }
     }
