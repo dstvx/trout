@@ -34,7 +34,7 @@ PNG decoding uses libpng, compressed image transfers use zlib and notifications 
 
 - `make check` tests the current Make selection. `cargo test --locked --all-features` includes experimental paths.
 - `make stage-product PREFIX=/usr DESTDIR="$PWD/target/stage"` stages the binary, manuals, desktop files, notices and terminfo. Install ncurses tools for `tic`.
-- Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-0.1.0.ebuild) and [Exherbo](../packaging/exherbo/trout-0.1.0.exheres-0) recipes use the local source archive.
+- Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-2026.12.0_rc1.ebuild) and [Exherbo](../packaging/exherbo/trout-2026.12.0_rc1.exheres-0) recipes use the local source archive.
 
 ## AppImage
 
