@@ -324,23 +324,49 @@ impl Screen {
             if !all && !matches!(c.delete, b'i' | b'I') {
                 return Err("ENOTSUP:delete");
             }
-            let keep = |p: &Placement| !all && (p.id != c.id || (c.pid != 0 && c.pid != p.pid));
-            g.placements.retain(keep);
-            g.virtuals.retain(keep);
+            // A visible delete is relative to the live grid even while the
+            // user browses history. Virtual placements belong to their text.
+            let ui = crate::appearance();
+            let mut removed = [0; MAX];
+            let mut count = 0;
+            if all {
+                g.placements.retain(|p| {
+                    if p.generated || !p.intersects_grid(self.cols * ui.width, self.rows * ui.pitch)
+                    {
+                        return true;
+                    }
+                    removed[count] = p.id;
+                    count += 1;
+                    false
+                });
+            } else {
+                let keep = |p: &Placement| p.id != c.id || (c.pid != 0 && c.pid != p.pid);
+                let before = g.placements.len() + g.virtuals.len();
+                g.placements.retain(keep);
+                g.virtuals.retain(keep);
+                // Only an unqualified ID delete can drop unplaced image data.
+                if c.pid == 0 || g.placements.len() + g.virtuals.len() < before {
+                    removed[0] = c.id;
+                    count = 1;
+                }
+            }
+            if count == 0 {
+                return Ok(());
+            }
             if c.delete.is_ascii_uppercase() {
                 g.images.retain(|im| {
-                    let keep = !all
-                        && (im.id != c.id
-                            || g.placements
-                                .iter()
-                                .chain(&g.virtuals)
-                                .any(|p| p.id == im.id));
-                    if !keep {
-                        g.release_bytes = g.release_bytes.saturating_add(im.rgba.capacity())
+                    if !removed[..count].contains(&im.id)
+                        || g.placements
+                            .iter()
+                            .chain(&g.virtuals)
+                            .any(|p| p.id == im.id)
+                    {
+                        return true;
                     }
-                    keep
+                    g.release_bytes = g.release_bytes.saturating_add(im.rgba.capacity());
+                    g.released = true;
+                    false
                 });
-                g.released = true
             }
             g.collect_preview();
             g.changed = true;
@@ -593,6 +619,15 @@ impl Placement {
     fn insert_into(self, list: &mut Vec<Self>) {
         let index = list.partition_point(|p| (p.z, p.id) <= (self.z, self.id));
         list.insert(index, self);
+    }
+
+    fn intersects_grid(&self, width: usize, height: usize) -> bool {
+        let (x, y, _, h) = self.rect(0);
+        let span = self.visible(h);
+        (x as usize) < width
+            && !span.is_empty()
+            && i64::from(y) + span.end as i64 > 0
+            && i64::from(y) + (span.start as i64) < height as i64
     }
 
     fn visible(&self, height: u32) -> std::ops::Range<usize> {
@@ -1376,4 +1411,78 @@ fn single_axis_placement_preserves_cropped_aspect_ratio_and_cursor() {
     let first = s.images.layers().next().unwrap();
     assert_eq!((first.width, first.height), (160, 80));
     crate::zoom(32);
+}
+
+#[test]
+fn deleting_an_unknown_placement_keeps_stored_pixels() {
+    let mut s = Screen::new(8, 3);
+    s.graphics(b"a=t,i=7,f=24,s=1,v=1;/wAA");
+    s.graphics(b"a=d,d=I,i=7,p=9");
+    s.graphics(b"a=p,i=7,p=2,C=1");
+    assert_eq!(s.images.layers().count(), 1);
+    s.graphics(b"a=p,i=7,p=3,C=1");
+    s.graphics(b"a=d,d=I,i=7,p=2");
+    assert_eq!(s.images.layers().count(), 1);
+    s.graphics(b"a=d,d=I,i=7,p=3");
+    assert!(s.images.get(7).is_none());
+}
+
+#[test]
+fn visible_delete_keeps_unplaced_and_virtual_images() {
+    let mut s = Screen::new(8, 3);
+    s.graphics(b"a=t,i=1,f=24,s=1,v=1;/wAA");
+    s.graphics(b"a=T,i=2,f=24,s=1,v=1,U=1,c=1,r=1;/wAA");
+    s.graphics(b"a=T,i=3,f=24,s=1,v=1,C=1;/wAA");
+    s.graphics(b"a=d,d=A");
+    assert!(s.images.get(3).is_none());
+    assert!(s.images.get(1).is_some());
+    assert_eq!(s.images.virtuals.len(), 1);
+    s.graphics(b"a=d,d=I,i=1");
+    assert!(s.images.get(1).is_none());
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn visible_delete_preserves_offscreen_history_even_when_browsing() {
+    let mut s = Screen::new(8, 2);
+    s.graphics(b"a=T,i=7,p=1,C=1,f=24,s=1,v=1;/wAA");
+    crate::Parser::new().advance(&mut s, b"one\r\ntwo\r\nthree");
+    s.graphics(b"a=p,i=7,p=2,C=1");
+    s.browse(1);
+    s.prepare_images();
+    s.graphics(b"a=d,d=A");
+    assert_eq!(s.images.placements.len(), 1);
+    assert_eq!(s.images.placements[0].pid, 1);
+    assert_eq!(s.images.layers().next().unwrap().y, 0);
+    s.graphics(b"a=d,d=I,i=7");
+    assert!(s.images.get(7).is_none());
+}
+
+#[test]
+fn visible_delete_uses_clipped_bounds_and_releases_only_the_last_reference() {
+    let mut s = Screen::new(8, 3);
+    s.graphics(b"a=T,i=1,p=1,f=24,s=1,v=1,C=1;/wAA");
+    s.images.placements[0].row = -1;
+    s.graphics(b"a=p,i=1,p=2,r=2,c=1,C=1");
+    s.images.placements[1].row = -1;
+    s.graphics(b"a=d,d=A");
+    assert_eq!(s.images.placements.len(), 1);
+    assert_eq!(s.images.placements[0].pid, 1);
+    assert!(!s.images.released);
+    s.graphics(b"a=d,d=I,i=1");
+    assert!(s.images.released && s.images.release_bytes >= 4);
+}
+
+#[test]
+fn visible_delete_at_capacity_keeps_pixels_for_later_put() {
+    let mut s = Screen::new(8, 3);
+    s.graphics(b"a=t,i=7,f=24,s=1,v=1;/wAA");
+    for _ in 0..MAX {
+        s.graphics(b"a=p,i=7,C=1");
+    }
+    assert_eq!(s.images.placements.len(), MAX);
+    s.graphics(b"a=d,d=a");
+    assert!(s.images.placements.is_empty());
+    s.graphics(b"a=p,i=7,C=1");
+    assert_eq!(s.images.layers().count(), 1);
 }
