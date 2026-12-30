@@ -1583,8 +1583,8 @@ impl Screen {
                 self.scroll_region(action == 'T', n)
             }
             'r' => {
-                let end = if b == 0 { h } else { b };
-                if n < end && end <= h {
+                let end = if b == 0 { h } else { b.min(h) };
+                if n < end {
                     self.top = n - 1;
                     self.bottom = end;
                     self.home()

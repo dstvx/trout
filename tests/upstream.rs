@@ -945,6 +945,21 @@ fn reflow_preserves_saved_cursor_when_rows_below_overflow() {
 }
 
 #[test]
+fn clamp_bottom_margin_before_validating_region() {
+    let mut s = Screen::new(10, 6);
+    let mut p = Parser::new();
+    p.advance(&mut s, b"abc\x1b[5;99r");
+    assert_eq!((s.x, s.y), (0, 0));
+    p.advance(&mut s, b"\x1b[?6h\x1b[2;4H");
+    for invalid in ["6;99", "7;8", "5;5", "4;3"] {
+        p.advance(&mut s, format!("\x1b[{invalid}r").as_bytes());
+        assert_eq!((s.x, s.y), (3, 5));
+    }
+    p.advance(&mut s, b"\x1b[H");
+    assert_eq!(s.y, 4);
+}
+
+#[test]
 fn insert_mode_tracks_selector_width_across_writes() {
     for (cluster, width) in [("❤️", 2), ("⌚\u{fe0e}", 1)] {
         for cut in 0..=cluster.len() {
