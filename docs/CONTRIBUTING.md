@@ -6,7 +6,7 @@ Anyone can report issues. Only collaborators can open pull requests. [Request ac
 
 ## Making a change
 
-1. Check [build requirements](../README.md#quick-start) and create a topic branch from current `main`. Use the affected stable tag as the base for a hotfix.
+1. Check [build requirements](../README.md#quick-start), run `git fetch origin --tags` and [choose the branch](#channels-and-release-decisions). Start ordinary work from `origin/main`.
 2. Reproduce the problem and add a failing regression test. For optimizations, record a baseline on the same hardware with the same workload, preset and build flags.
 3. Make one focused change. Keep experimental behavior opt-in. Document changes to user-visible behavior and explain migrations for incompatible changes.
 4. Run the relevant checks below. Review the diff and report the results, including any skipped checks.
@@ -42,15 +42,17 @@ Open the PR against the intended branch. Include the issue, evidence, channel an
 
 ## Channels and release decisions
 
-A channel describes the intended destination. Most commits go to `main`. Nightlies and release candidates select a tested revision. They do not need permanent branches or duplicate commits.
+A channel records the destination of a change. Only `main` is long-lived. Branch names below are examples.
 
-| Channel | When to merge or promote |
-|---|---|
-| `main` | Integrate a reviewed change once its checks pass. Put experimental behavior behind an opt-in flag. |
-| `nightly` | Select a passing full CI run on main. Identify the snapshot by UTC date and commit SHA. Scheduled tests alone do not publish downloads. |
-| `rc` | Freeze a tested revision. Accept only blocker fixes during qualification. Require green full CI, reproducible packages, checksums, release notes and known limitations. Cut a new candidate after changes. |
-| `stable` | Publish the default download after candidate review, final artifact verification, compatibility, endurance, performance and security checks, and maintainer approval. |
-| `hotfix` | For an urgent stable regression, branch from the affected stable tag. Test the minimal fix, qualify a new patch release and bring the fix back to main. |
+| Channel | Where to work | When to merge or promote |
+|---|---|---|
+| `main` | `fix/wrap`, `feat/search`, `perf/replay` or `docs/setup` from `origin/main` | Merge to `main` after review and relevant checks, even during a release freeze. |
+| `nightly` | Select a full CI pass on `main` | Identify a snapshot by UTC date and SHA. Scheduled tests alone publish nothing. |
+| `rc` | Freeze a tested `main` revision. Isolate the line if development continues. | Publish a prerelease after the [release checks](#release-checklist). Only blocker fixes enter a frozen line. |
+| `stable` | Prepare the final version from the accepted RC tag | Publish as the default download after feedback, final qualification and approval. |
+| `hotfix` | `hotfix/2026.12.1` from the affected stable tag, e.g. `v2026.12.0` | Qualify the minimal urgent fix as a new patch release. Carry the fix forward to affected branches. |
+
+For example, if `main` has advanced since RC1, create the release branch **once** with `git switch -c release/2026.12.0 v2026.12.0-rc.1`. Reuse it for the rest of that line's qualification. Target blocker PRs there or cherry-pick reviewed fixes with `git cherry-pick -x <sha>`. Review the complete diff against the last candidate. Keep unrelated development out of the release and bring fixes back to `main` without rolling its version back.
 
 ## Versioning
 
@@ -58,6 +60,13 @@ Use calendar versions `YEAR.MONTH.REVISION` with unpadded numbers. Start at zero
 
 An example release sequence is `v2026.12.0-rc.1`, `v2026.12.0-rc.2`, `v2026.12.0`, `v2026.12.1`. A new January line starts at `v2027.1.0`. Document breaking changes separately because the date conveys no compatibility guarantee.
 
-Only release preparation changes the package version. Follow the [packaging procedure](features.md#keeping-packages-current). The tag must equal `v` plus the Cargo version. See [distribution versions](features.md#distribution-versions) for package-specific names.
+Only release preparation changes the package version. Ordinary commits, merges and nightlies keep it unchanged, regardless of commit type. Bump `rc.N` once per replacement candidate when the frozen product or packaging changes. Work elsewhere on `main` and elapsed time alone do not trigger RC2. Drop the suffix for the accepted final build. Use the next unused revision for a subsequent release on that line.
 
-Tagging and publishing require explicit maintainer approval. Never move a published tag. Attach the verified source bundle, executable, packages, checksums and release notes to the release. Mark candidates as prereleases.
+## Release checklist
+
+1. **Choose the base.** Record the channel, starting SHA, scope and blockers. Review changes since the previous tag, compatibility, migrations and known limitations. Stop for unresolved crashes, data loss, unsafe behavior or broken upgrades.
+2. **Prepare the version.** Edit `Cargo.toml`, run `cargo check`, then `make sync-packaging`. Review the lockfile, recipes and [distribution versions](features.md#distribution-versions). Check the proposed tag with `GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v2026.12.0-rc.2 make check-packaging`, substituting the intended version. Commit the reviewed preparation changes together.
+3. **Verify the exact commit.** From a clean checkout run the [build and release checks](#verification). Require full CI on that SHA. For a release or hotfix branch, dispatch `gh workflow run ci.yml --ref <branch>` on the pushed branch and verify the run's SHA. A documentation-only check is insufficient.
+4. **Test the downloads.** Check reproducibility, licenses, installation, upgrades, removal, both renderers, application compatibility and performance. Record the SHA and artifact digests. Before stable or hotfix publication, require final coverage, endurance, platform and security reviews on the final build. Repeat affected checks whenever inputs change.
+5. **Tag and stage.** With explicit tag approval, tag the verified SHA as `v` plus the Cargo version. Never move a published tag. Check the remote tag and full tag CI. Draft the release with notes, limitations, source, executable, packages, recipes and checksums covering every download. Verify the downloaded files against the tested digests.
+6. **Publish and follow up.** Obtain explicit publication approval. Mark RCs as prereleases and keep the existing default. Verify public links and checksums. Triage feedback for at least seven days after RC1. Revisit blockers before deciding on another candidate or preparing the final build. Time alone never promotes a candidate.
