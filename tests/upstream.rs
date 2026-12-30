@@ -1131,3 +1131,19 @@ fn relative_vertical_position_uses_page_except_in_origin_mode() {
         }
     }
 }
+
+#[test]
+fn reverse_video_does_not_swap_erase_background() {
+    for op in ["2X", "K", "J", "2K", "2J", "P", "@"] {
+        let mut s = Screen::new(6, 2);
+        let mut p = Parser::new();
+        p.advance(
+            &mut s,
+            format!("abcdef\r\x1b[38;2;255;0;0;48;2;0;255;0;7m\x1b[{op}").as_bytes(),
+        );
+        let cell = s.row(0)[if op == "P" { 5 } else { 0 }];
+        assert_eq!((cell.ch, cell.bg), (' ', 0x00ff00), "{op}");
+        p.advance(&mut s, b"x");
+        assert_eq!((s.row(0)[0].fg, s.row(0)[0].bg), (0x00ff00, 0xff0000));
+    }
+}

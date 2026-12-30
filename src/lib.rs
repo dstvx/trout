@@ -549,11 +549,8 @@ impl Screen {
     }
     fn blank(&self) -> Cell {
         Cell {
-            bg: if self.inverse {
-                self.pen.fg
-            } else {
-                self.pen.bg
-            },
+            // Reverse video is a glyph attribute. Erasure uses the SGR background.
+            bg: self.pen.bg,
             ..Cell::default()
         }
     }
