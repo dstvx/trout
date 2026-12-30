@@ -643,7 +643,9 @@ impl Screen {
             if down { n as i32 } else { -(n as i32) },
             self.history_len(),
         );
-        self.origin = (self.origin + if down { self.rows - n } else { n }) % self.rows;
+        // A full-screen scroll moves at most one turn around the row ring.
+        debug_assert!(n <= self.rows);
+        self.origin = self.physical(if down { self.rows - n } else { n });
 
         false
     }

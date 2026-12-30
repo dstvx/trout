@@ -52,6 +52,11 @@ fn scalar(bytes: &[u8]) -> Option<(char, usize)> {
     }
 }
 
+#[inline]
+fn simple_wide(u: u32) -> bool {
+    matches!(u, 0x3000..=0x3002 | 0x3041..=0x3096 | 0x30a1..=0x30ff | 0x3400..=0x9fff)
+}
+
 impl Screen {
     // After CRLF at the bottom margin every full-screen scroll supplies
     // a fresh row. Keep the previous physical row as a decoded template
@@ -101,7 +106,12 @@ impl Screen {
         if done != len {
             return done;
         }
-        let used = self.used[self.physical(self.y)];
+        // Copy from the original row until its slot comes around. This avoids
+        // a chain of reads from the previous destination on short PTY reads.
+        let template = self.physical(self.y);
+        let src = template * self.cols;
+        let extent = self.lines[template];
+        let used = self.used[template];
         self.x = 0;
         self.pending = false;
         self.clear_tail();
@@ -126,11 +136,9 @@ impl Screen {
             // The next template is complete and the margins cover the grid.
             // Save the outgoing row first. No observer can see a half-written row.
             let p = self.origin;
-            let src_row = self.physical(self.y);
             self.move_prompt(0, false, 1);
             let reset = self.rotate_grid(false, 1);
             debug_assert!(!reset && self.physical(self.y) == p);
-            let src = src_row * self.cols;
             let dst = p * self.cols;
             // After a full rotation every slot already contains this
             // batch's suffix. Still save history and update the prefix.
@@ -144,7 +152,7 @@ impl Screen {
             for (cell, &b) in self.cells[dst..dst + prefix].iter_mut().zip(line) {
                 cell.ch = b as char;
             }
-            self.lines[p] = self.lines[src_row];
+            self.lines[p] = extent;
             self.used[p] = used;
             self.changed(p);
             if tag != 0 {
@@ -188,6 +196,31 @@ impl Screen {
                 n += 16;
                 end += 8;
             }
+            // Common CJK runs use three input bytes and two cells per scalar.
+            // Leave marks, exceptions, short reads and the right margin to the
+            // general loop, with the preceding base still available for marks.
+            while cols - end >= 2
+                && let Some(&[a @ 0xe3..=0xe9, b, c]) = bytes[n..].first_chunk::<3>()
+                && b & 0xc0 == 0x80
+                && c & 0xc0 == 0x80
+            {
+                let u = u32::from(a - 224) * 4096 + u32::from(b - 128) * 64 + u32::from(c - 128);
+                if !simple_wide(u) {
+                    break;
+                }
+                split = row[end + 1].wide;
+                pen.ch = char::from_u32(u).unwrap();
+                pen.wide = true;
+                row[end] = pen;
+                row[end + 1] = Cell {
+                    ch: '\0',
+                    wide: false,
+                    ..pen
+                };
+                last = Some((pen.ch, '\0'));
+                n += 3;
+                end += 2;
+            }
             while end < cols {
                 let Some((ch, size)) = scalar(&bytes[n..]) else {
                     break;
@@ -213,8 +246,7 @@ impl Screen {
                     1
                 } else if matches!(ch as u32,0xc0..=0x2ff|0x391..=0x482|0x2200..=0x22ff) {
                     1
-                } else if matches!(ch as u32,0x3000..=0x3002|0x3041..=0x3096|0x30a1..=0x30ff|0x3400..=0x9fff)
-                {
+                } else if simple_wide(ch as u32) {
                     2
                 } else if matches!(ch, '가'..='힣')
                     && ((end == 0 && self.y == 0)
@@ -419,6 +451,32 @@ mod tests {
                 slow.print(c);
             }
             check(&fast, &slow);
+        }
+    }
+
+    #[test]
+    fn wide_run_boundaries_match_byte_stream() {
+        for cols in 1..=12 {
+            let (mut a, mut b) = (Screen::new(cols, 3), Screen::new(cols, 3));
+            let (mut fast, mut slow) = (Parser::new(), Parser::new());
+            for part in [
+                "界語。か\u{3099}\u{30ff}町\u{301}\x1b[2b".as_bytes(),
+                b"\x1b[H\x1b[1;34m",
+                "魚\u{3003}花\u{3097}字\u{30a0}海".as_bytes(),
+                b"\xe3\x80\x82\xe3\x80\x1b[m\xe9\xff\x80",
+                "語\r\n界\r\n\x1b[2T\x1b[3S\x1b[6n".as_bytes(),
+            ] {
+                fast.advance(&mut a, part);
+                for byte in part {
+                    slow.advance(&mut b, std::slice::from_ref(byte));
+                }
+                check(&a, &b);
+            }
+            for _ in 0..a.history_len() {
+                a.browse(1);
+                b.browse(1);
+                assert_eq!(a.view_row(0), b.view_row(0));
+            }
         }
     }
 
