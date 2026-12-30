@@ -46,6 +46,26 @@ fn frame_accounting() {
     }
     assert_eq!(frame_bytes(536870911, 1).unwrap(), 2147483644);
 }
+// The compositor may map the pool writable. Seal its size before sharing it.
+#[inline]
+pub(super) fn pool_file(bytes: u64) -> io::Result<File> {
+    unsafe {
+        let fd = libc::memfd_create(
+            c"trout".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        );
+        checked(fd)?;
+        let file = File::from_raw_fd(fd);
+        file.set_len(bytes)?;
+        checked(libc::fcntl(
+            file.as_raw_fd(),
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL,
+        ))?;
+        Ok(file)
+    }
+}
+
 impl Buffer {
     pub(super) fn new(
         global: Proxy,
@@ -58,18 +78,8 @@ impl Buffer {
         // The fd is private until the pool request. Prevent truncation of
         // the shared mapping, then let libwayland duplicate the descriptor.
         unsafe {
-            let fd = libc::memfd_create(
-                c"trout".as_ptr(),
-                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-            );
-            checked(fd)?;
-            let file = File::from_raw_fd(fd);
-            file.set_len(bytes as u64)?;
-            checked(libc::fcntl(
-                file.as_raw_fd(),
-                libc::F_ADD_SEALS,
-                libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL,
-            ))?;
+            let file = pool_file(bytes as u64)?;
+            let fd = file.as_raw_fd();
             let pool = create(
                 global,
                 0,

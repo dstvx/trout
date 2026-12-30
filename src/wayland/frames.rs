@@ -106,6 +106,30 @@ fn receive(sock: &UnixDatagram) -> io::Result<Option<(u32, Frame, Option<OwnedFd
     }
 }
 
+// Some wl_shm servers map pools with PROT_WRITE. A producer's F_SEAL_WRITE
+// descriptor would disconnect the whole display. Copy at most MAX bytes
+// without sharing the sender's file offset or allocating a userspace buffer.
+fn copy_pool(source: &File, bytes: u32) -> io::Result<File> {
+    let pool = shm::pool_file(bytes.into())?;
+    let mut offset = 0;
+    while (offset as usize) < bytes as usize {
+        let remaining = bytes as usize - offset as usize;
+        // SAFETY: both files and the private input offset live through sendfile.
+        let n =
+            unsafe { libc::sendfile(pool.as_raw_fd(), source.as_raw_fd(), &mut offset, remaining) };
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        if n < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+    Ok(pool)
+}
+
 pub(super) struct Stream {
     socket: UnixDatagram,
     surface: Proxy,
@@ -244,15 +268,23 @@ impl Stream {
                 self.reply(f.serial, 0);
                 return Ok(());
             }
-            // The sender cannot modify or resize this file. libwayland
-            // duplicates it before we drop the received descriptor.
+            let Ok(pool_file) = copy_pool(&file, bytes) else {
+                self.reply(f.serial, 0);
+                return Ok(());
+            };
             let buf = unsafe {
                 let pool = create(
                     shm,
                     0,
                     (&raw const wl_shm_pool_interface).cast(),
                     1,
-                    &mut [NEW, Arg { i: raw }, Arg { u: bytes }],
+                    &mut [
+                        NEW,
+                        Arg {
+                            i: pool_file.as_raw_fd(),
+                        },
+                        Arg { u: bytes },
+                    ],
                     data,
                 )?;
                 let buffer = create(
@@ -417,4 +449,26 @@ fn frame_limits() {
         .length((u32::MAX, u32::MAX))
         .is_none()
     );
+}
+
+#[test]
+fn frame_snapshot_is_independent_and_preserves_sender_position() -> io::Result<()> {
+    use std::io::{Seek, Write};
+    let mut source = shm::pool_file(16)?;
+    source.write_all(b"0123456789abcdef")?;
+    let snapshot = copy_pool(&source, 16)?;
+    assert_eq!(source.stream_position()?, 16);
+    let mut bytes = [0; 16];
+    snapshot.read_exact_at(&mut bytes, 0)?;
+    assert_eq!(&bytes, b"0123456789abcdef");
+    snapshot.write_all_at(b"x", 0)?;
+    source.read_exact_at(&mut bytes, 0)?;
+    assert_eq!(&bytes, b"0123456789abcdef");
+    assert!(snapshot.set_len(15).is_err());
+    assert!(snapshot.set_len(17).is_err());
+    assert_eq!(
+        copy_pool(&source, 17).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    Ok(())
 }
