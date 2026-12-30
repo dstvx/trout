@@ -62,6 +62,13 @@ impl Keyboard {
         });
     }
     pub fn leave(&mut self) {
+        // Pointer events can still arrive after wl_keyboard.leave.
+        if let Some(state) = &mut self.state {
+            state.update(0, 0, 0, 0);
+        }
+        self.cancel_input();
+    }
+    pub fn cancel_input(&mut self) {
         self.repeat = None;
         #[cfg(feature = "compose")]
         if let Some(Some(c)) = self.compose.get_mut() {

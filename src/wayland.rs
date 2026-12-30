@@ -874,6 +874,8 @@ unsafe extern "C" fn dispatch(
                 release(o.keyboard, 0, 3);
                 o.keyboard = null_mut();
                 w.keyboard.leave();
+                #[cfg(feature = "kitty-keyboard")]
+                w.consumed.clear();
                 {
                     w.focused = false;
                     w.actions.push(Action::Leave);
@@ -1027,7 +1029,7 @@ unsafe extern "C" fn dispatch(
             match op {
                 0 => {
                     let file = File::from_raw_fd(arg(1).i);
-                    k.leave();
+                    k.cancel_input();
                     if arg(0).u == 0 {
                         k.state = None;
                         k.pending_map = None;

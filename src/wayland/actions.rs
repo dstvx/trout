@@ -944,3 +944,16 @@ fn stationary_pointer_follows_scrolled_links_in_same_frame() {
         }
     }
 }
+
+#[test]
+fn keyboard_leave_stops_modifier_shortcuts_on_unfocused_pointer_events() {
+    let mut w = Window::new();
+    w.keyboard.state = Some(xkb::State::us());
+    w.keyboard.state.as_mut().unwrap().update(4, 1, 2, 0);
+    w.keyboard.leave();
+    assert!(!w.zoom_wheel(true, false));
+    let state = w.keyboard.state.as_mut().unwrap();
+    assert!(!state.active(c"Shift") && !state.active(c"Lock"));
+    state.update(4, 0, 0, 0);
+    assert!(w.zoom_wheel(true, false));
+}
