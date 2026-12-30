@@ -652,18 +652,16 @@ impl Screen {
     }
     // Insert/delete lines share the text mover but do not index images.
     fn scroll_region(&mut self, down: bool, count: usize) {
-        #[cfg(feature = "images")]
-        if self.top != 0 || self.bottom != self.rows {
-            self.images
-                .scroll_region(self.top, self.bottom, down, count);
-        }
-        self.scroll(self.top, down, count);
+        self.scroll_rows(self.top, down, count, true);
     }
     fn break_wrap(&mut self, y: usize) {
         let p = self.physical(y);
         self.lines[p].0 &= !Extent::WRAP;
     }
     fn scroll(&mut self, top: usize, down: bool, count: usize) {
+        self.scroll_rows(top, down, count, false);
+    }
+    fn scroll_rows(&mut self, top: usize, down: bool, count: usize, index: bool) {
         if top >= self.bottom {
             return;
         }
@@ -683,7 +681,38 @@ impl Screen {
                 return;
             }
         } else {
-            self.scroll_selection(top, down, n);
+            // Output above a pinned footer leaves the screen at row zero.
+            // Its absolute positions stay put, but the footer moves forward
+            // with the history base. Do not record explicit line deletions.
+            let retain =
+                index && top == 0 && !down && cfg!(feature = "history") && !self.alternate();
+            if retain {
+                let footer = (self.history_len() + self.bottom) * self.cols;
+                let selected = self.selection.is_some();
+                self.selection = self.selection.and_then(|(a, b)| {
+                    if a >= footer {
+                        Some((a + n * self.cols, b + n * self.cols))
+                    } else {
+                        (b < footer).then_some((a, b))
+                    }
+                });
+                self.remember(n);
+                if self.offset() != 0 || (selected && self.selection.is_none()) {
+                    self.dirty.fill(true);
+                }
+            } else {
+                self.scroll_selection(top, down, n);
+            }
+            #[cfg(feature = "images")]
+            if index {
+                self.images.scroll_region(
+                    top,
+                    self.bottom,
+                    down,
+                    n,
+                    retain.then(|| self.history_len()),
+                );
+            }
             for i in 0..self.bottom - top - n {
                 let dst = if down { self.bottom - 1 - i } else { top + i };
                 let src = if down { dst - n } else { dst + n };

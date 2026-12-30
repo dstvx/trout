@@ -1021,6 +1021,30 @@ fn primary_reflow_through_one_column() {
     }
 }
 
+#[cfg(feature = "history")]
+#[test]
+fn indexing_above_a_footer_preserves_history_and_selection() {
+    for op in ["\n", "\x1bD", "\x1b[S"] {
+        let mut s = Screen::new(8, 4);
+        let mut p = Parser::new();
+        p.advance(&mut s, b"one\r\ntwo\r\nthree\r\nfooter\x1b[1;3r\x1b[3;1H");
+        s.select(Some((24, 29)));
+        p.advance(&mut s, op.as_bytes());
+        assert_eq!(s.history_len(), 1);
+        assert_eq!(s.selected(), "footer");
+        s.select_absolute(Some((0, 2)), false);
+        s.browse(1);
+        p.advance(&mut s, b"\x1b[2S");
+        assert_eq!(s.offset(), 3);
+        assert_eq!(s.selected(), "one");
+        assert_eq!(row(&s, 3), "footer");
+        p.advance(&mut s, b"\x1b[H\x1b[M\x1b[T\x1b[?1049h\x1b[1;3r\x1b[S");
+        assert_eq!(s.history_len(), 0);
+        p.advance(&mut s, b"\x1b[?1049l");
+        assert_eq!(s.history_len(), 3);
+    }
+}
+
 #[cfg(all(feature = "history", feature = "graphemes"))]
 #[test]
 fn erased_page_does_not_join_wrapped_history_on_resize() {

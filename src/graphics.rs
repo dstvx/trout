@@ -650,7 +650,14 @@ impl Graphics {
             }
         }
     }
-    pub(crate) fn scroll_region(&mut self, top: usize, bottom: usize, down: bool, count: usize) {
+    pub(crate) fn scroll_region(
+        &mut self,
+        top: usize,
+        bottom: usize,
+        down: bool,
+        count: usize,
+        history: Option<usize>,
+    ) {
         if self.placements.is_empty() {
             return;
         }
@@ -665,7 +672,7 @@ impl Graphics {
             }
             let (_, y, _, h) = p.rect(0);
             let visible = p.visible(h);
-            if i64::from(y) + (visible.start as i64) < top as i64 * pitch
+            if (history.is_none() && i64::from(y) + (visible.start as i64) < top as i64 * pitch)
                 || i64::from(y) + visible.end as i64 > bottom as i64 * pitch
             {
                 return true;
@@ -673,6 +680,12 @@ impl Graphics {
             moved = true;
             p.row += delta;
             let limit = |edge: usize| (edge as i32 - p.row).max(0) as u32;
+            if let Some(rows) = history {
+                return i64::from(y)
+                    + visible.end as i64
+                    + (rows as i64 + i64::from(delta)) * pitch
+                    > 0;
+            }
             if down {
                 p.clip_rows[1] = p.clip_rows[1].min(limit(bottom));
             } else {
@@ -1283,4 +1296,25 @@ fn partial_scroll_keeps_crossing_and_outside_images_stationary() {
     assert_eq!(rows(&s), [0, 1, 2, 5, 7]);
     parser.advance(&mut s, b"\x1b[99T");
     assert_eq!(rows(&s), [0, 1, 5, 7]);
+}
+
+#[cfg(feature = "history")]
+#[test]
+fn pinned_footer_and_scrolled_images_keep_their_anchors() {
+    let mut s = Screen::new(8, 4);
+    let mut p = crate::Parser::new();
+    s.graphics(b"a=t,i=8,f=24,s=1,v=1;/wAA");
+    for row in [1, 4] {
+        p.advance(&mut s, format!("\x1b[{row};1H").as_bytes());
+        s.graphics(b"a=p,i=8,c=1,r=1,C=1");
+    }
+    p.advance(&mut s, b"\x1b[1;3r\x1b[3;1H\n\n");
+    assert_eq!(s.images.placements[0].row, -2);
+    assert_eq!(s.images.placements[1].row, 3);
+    s.browse(2);
+    s.prepare_images();
+    assert_eq!(s.images.placements[0].rect(s.images.viewport).1, 0);
+    p.advance(&mut s, b"\x1b[3J");
+    assert_eq!(s.images.placements.len(), 1);
+    assert_eq!(s.images.placements[0].row, 3);
 }
