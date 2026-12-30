@@ -976,6 +976,141 @@ mod tests {
         assert_eq!(s.view_row(0)[0].bg, trout::BG);
     }
     #[test]
+    fn refining_and_undoing_search_preserves_all_matches() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(40, 5);
+        Parser::new().advance(&mut s, b"ab ac AB");
+        ui.command('f', &mut s, 7);
+        let mut input = vec![];
+        for (event, count, start) in [
+            (key('a', 97), 3, 6),
+            (key('b', 98), 2, 6),
+            (key('\0', 0xff54), 2, 0),
+            (key('\0', 0xff54), 2, 6),
+            (key('\0', 0xff08), 3, 6),
+            (key('c', 99), 1, 3),
+        ] {
+            ui.key(event, &mut s, &mut input);
+            assert_eq!((ui.count, ui.active.unwrap().0), (count, start));
+        }
+        assert!(input.is_empty());
+    }
+    #[test]
+    fn search_beyond_cache_limit_still_finds_the_last_match() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(100, 50);
+        let mut parser = Parser::new();
+        parser.advance(&mut s, &[b'a'; 4097]);
+        parser.advance(&mut s, b"b");
+        ui.command('f', &mut s, 7);
+        let mut input = vec![];
+        ui.key(key('a', 97), &mut s, &mut input);
+        assert_eq!(ui.count, 4097);
+        ui.key(key('b', 98), &mut s, &mut input);
+        assert_eq!((ui.count, ui.active.unwrap().0), (1, 4096));
+    }
+    #[test]
+    fn shifted_hint_copies_the_wrapped_target_without_typing() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(12, 5);
+        ui.command('h', &mut s, 7);
+        assert!(ui.mode == Mode::Normal && ui.notice.is_some());
+        Parser::new().advance(&mut s, b"(https://example.org/x).");
+        ui.command('h', &mut s, 7);
+        ui.labels(&s);
+        let label = ui.shown[0].1[0];
+        assert!(label.is_ascii_uppercase());
+        let mut input = vec![];
+        ui.key(
+            Key {
+                shift: true,
+                ..key(label, label as u32)
+            },
+            &mut s,
+            &mut input,
+        );
+        assert_eq!(ui.copy, Some(("https://example.org/x".into(), 99)));
+        assert!(ui.mode == Mode::Normal && input.is_empty());
+    }
+    #[test]
+    fn pending_paste_cannot_be_replaced_or_accepted_by_plain_enter() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(80, 4);
+        let mut input = vec![];
+        ui.ask(Confirm::Paste(b"a\nb".to_vec()));
+        ui.ask(Confirm::Clipboard("secret".into()));
+        ui.command('p', &mut s, 7);
+        ui.key(key('\r', 0xff0d), &mut s, &mut input);
+        ui.labels(&s);
+        assert_eq!(ui.shown[1].1, ['a', ' ', 'b']);
+        assert!(input.is_empty() && ui.copy.is_none());
+        ui.key(key('\0', 0xff1b), &mut s, &mut input);
+        assert!(ui.pending.is_none() && input.is_empty());
+        ui.ask(Confirm::Clipboard("ok".into()));
+        ui.labels(&s);
+        assert!(ui.shown[0].1.iter().collect::<String>().contains("2 bytes"));
+        ui.key(
+            Key {
+                shift: true,
+                ..key('\r', 0xff0d)
+            },
+            &mut s,
+            &mut input,
+        );
+        assert_eq!(ui.copy, Some(("ok".into(), 99)));
+        assert!(input.is_empty() && ui.mode == Mode::Normal);
+    }
+    #[test]
+    fn palette_wraps_and_invalid_code_points_never_reach_the_pty() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(60, 8);
+        let mut input = vec![];
+        ui.command('p', &mut s, 7);
+        ui.labels(&s);
+        assert!(
+            ui.shown[1]
+                .1
+                .iter()
+                .collect::<String>()
+                .contains("Ctrl Shift Enter")
+        );
+        ui.key(key('\0', 0xff52), &mut s, &mut input);
+        assert_eq!(ui.index, COMMANDS.len() - 1);
+        ui.key(key('\0', 0xff54), &mut s, &mut input);
+        assert_eq!(ui.index, 0);
+        for invalid in ["U+001B", "U+D800", "U+110000"] {
+            ui.command('u', &mut s, 7);
+            ui.labels(&s);
+            assert!(ui.shown[1].1.iter().collect::<String>().contains("U+2192"));
+            for ch in invalid.chars() {
+                ui.key(key(ch, ch as u32), &mut s, &mut input);
+            }
+            ui.labels(&s);
+            assert_eq!(ui.shown[1].1.iter().collect::<String>().trim(), "No match");
+            ui.key(key('\r', 0xff0d), &mut s, &mut input);
+            assert!(ui.mode == Mode::Unicode && input.is_empty());
+        }
+    }
+    #[test]
+    fn palette_toggles_survive_failed_settings_reload() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(40, 5);
+        for enabled in [false, true, false] {
+            for c in ['n', 't', 'b'] {
+                ui.command(c, &mut s, 7);
+            }
+            assert_eq!(
+                [ui.settings.alerts, ui.settings.smooth, ui.settings.bell],
+                [enabled; 3]
+            );
+        }
+        ui.command('r', &mut s, 7);
+        assert!(ui.reload);
+        assert!(!ui.apply(false, Err("invalid setting".into())));
+        assert!(!ui.settings.alerts && !ui.settings.smooth && !ui.settings.bell);
+        assert!(ui.notice.unwrap().1.contains("invalid setting"));
+    }
+    #[test]
     fn palette_and_picker_only_commit_the_selected_scalar() {
         let mut ui = Ui::default();
         let mut s = Screen::new(40, 6);
@@ -991,6 +1126,23 @@ mod tests {
         ui.key(key('\r', 0xff0d), &mut s, &mut input);
         assert_eq!(input, "🐟".as_bytes());
         assert!(ui.mode == Mode::Normal);
+    }
+    #[test]
+    fn command_copy_and_output_selection_obey_shell_markers() {
+        let mut ui = Ui::default();
+        let mut s = Screen::new(40, 5);
+        for c in ['y', 'o', 'k'] {
+            ui.command(c, &mut s, 7);
+            assert!(ui.notice.is_some() && ui.copy.is_none());
+        }
+        Parser::new().advance(
+            &mut s,
+            b"\x1b]133;A\x07$ echo ok\r\n\x1b]133;C;cmdline_url=echo%20ok\x07ok\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+        );
+        ui.command('y', &mut s, 8);
+        assert_eq!(ui.copy, Some(("echo ok".into(), 8)));
+        ui.command('o', &mut s, 9);
+        assert_eq!(s.selected(), "ok");
     }
     #[test]
     fn prompts_inside_the_live_grid_are_navigable() {

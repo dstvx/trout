@@ -325,6 +325,57 @@ fn layer(
     )
 }
 
+#[cfg(feature = "wallpaper")]
+#[test]
+fn wallpaper_covers_the_surface_but_watermarks_stay_centered() {
+    let solid = |rgba: [u8; 4]| trout::png::Image {
+        width: 1,
+        height: 1,
+        rgba: rgba.into(),
+    };
+    let cfg = Settings {
+        image: Some(solid([255, 0, 0, 255])),
+        watermark: Some(solid([0, 0, 255, 128])),
+        watermark_alpha: 128,
+        ..Settings::default()
+    };
+    for y in 0..3 {
+        for x in 0..5 {
+            let expected = if (x, y) == (2, 1) {
+                0xffbf0040
+            } else {
+                0xffff0000
+            };
+            assert_eq!(cfg.pixel(x, y, (5, 3)), expected);
+        }
+    }
+}
+
+#[cfg(feature = "wallpaper")]
+#[test]
+fn wallpaper_paths_are_relative_to_config_and_reject_oversized_files() {
+    let dir = std::env::temp_dir().join(format!("trout-paper-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("paper.png");
+    std::fs::write(&path, include_bytes!("../../packaging/trout.png")).unwrap();
+    std::fs::write(
+        dir.join("trout.conf"),
+        "background_image paper.png\nwatermark paper.png",
+    )
+    .unwrap();
+    let cfg = Settings::load(&dir).unwrap();
+    assert!(cfg.image.is_some() && cfg.watermark.is_some());
+    File::create(&path)
+        .unwrap()
+        .set_len((16 << 20) + 1)
+        .unwrap();
+    assert_eq!(
+        Settings::load(&dir).err().as_deref(),
+        Some("trout.conf line 1")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn close_settings_and_legacy_flags() {
     let dir = std::env::temp_dir().join(format!("trout-close-{}", std::process::id()));
