@@ -59,12 +59,17 @@ fn token(s: &str) -> Option<&str> {
         .then_some(v)
 }
 pub fn visible(s: &Screen) -> Vec<Target> {
-    let mut list = Vec::new();
+    let mut list: Vec<Target> = Vec::new();
     let mut text = String::new();
     let mut pos = Vec::new();
     let base = s.view_base();
-    let mut add = |a: usize, b: usize, value: &str| {
-        if list.len() < 26 && !list.iter().any(|t: &Target| t.start == a) {
+    let mut add = |a: usize, b: usize, value: &str, continued: bool| {
+        if continued
+            && let Some(last) = list.last_mut()
+            && last.end + 1 == a
+        {
+            last.end = b;
+        } else if list.len() < 26 && !list.iter().any(|t| (t.start..=t.end).contains(&a)) {
             list.push(Target {
                 start: a,
                 end: b,
@@ -73,6 +78,7 @@ pub fn visible(s: &Screen) -> Vec<Target> {
             })
         }
     };
+    let mut carry = 0;
     for y in 0..s.rows {
         let row = s.view_row(y);
         let mut x = 0;
@@ -87,10 +93,20 @@ pub fn visible(s: &Screen) -> Vec<Target> {
                 if let Some(link) = s.link_at(start, y)
                     && is_url(link)
                 {
-                    add(y * s.cols + start, y * s.cols + x - 1, link)
+                    add(
+                        y * s.cols + start,
+                        y * s.cols + x - 1,
+                        link,
+                        start == 0 && carry == id,
+                    )
                 }
             }
         }
+        carry = if row.len() == s.cols && s.view_wrapped(y) {
+            row.last().map_or(0, |cell| cell.link)
+        } else {
+            0
+        };
     }
     let first = base / s.cols;
     let mut push = |i: usize, c: char| {
@@ -99,7 +115,7 @@ pub fn visible(s: &Screen) -> Vec<Target> {
                 && let Some(v) = token(&text)
             {
                 let start = v.as_ptr() as usize - text.as_ptr() as usize;
-                add(pos[start], pos[start + v.len() - 1], v);
+                add(pos[start], pos[start + v.len() - 1], v, false);
             }
             text.clear();
             pos.clear();
@@ -128,9 +144,41 @@ pub fn at(s: &Screen, x: usize, y: usize) -> Option<Target> {
         while r + 1 < row.len() && row[r + 1].link == row[x].link {
             r += 1
         }
+        let id = row[x].link;
+        let mut start = y * s.cols + l;
+        let mut end = y * s.cols + r;
+        if l == 0 {
+            for prev in (0..y).rev() {
+                if !s.view_wrapped(prev) {
+                    break;
+                }
+                let cells = s.view_row(prev);
+                if cells.len() < s.cols {
+                    break;
+                }
+                let n = cells.iter().rev().take_while(|c| c.link == id).count();
+                start -= n;
+                if n < s.cols {
+                    break;
+                }
+            }
+        }
+        if r + 1 == s.cols {
+            for next in y + 1..s.rows {
+                if !s.view_wrapped(next - 1) {
+                    break;
+                }
+                let cells = s.view_row(next);
+                let n = cells.iter().take_while(|c| c.link == id).count();
+                end += n;
+                if n < s.cols {
+                    break;
+                }
+            }
+        }
         return Some(Target {
-            start: y * s.cols + l,
-            end: y * s.cols + r,
+            start,
+            end,
             value: link.into(),
             label: ' ',
         });
@@ -298,4 +346,41 @@ fn wrapped_hint_delimiters_and_limits() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].value, "https://b.org");
     assert!(at(&s, 3, 0).is_none());
+}
+
+#[test]
+fn explicit_links_join_at_soft_wraps_only() {
+    for (sep, count, span) in [("", 1, (0, 5)), ("\r\n", 2, (5, 5))] {
+        let mut s = Screen::new(5, 3);
+        let text = format!("\x1b]8;id=x;https://e.test\x07abcde{sep}f\x1b]8;;\x07");
+        trout::Parser::new().advance(&mut s, text.as_bytes());
+        let targets = visible(&s);
+        assert_eq!(targets.len(), count);
+        let t = targets.last().unwrap();
+        assert_eq!((t.start, t.end), span);
+        let hover = at(&s, 0, 1).unwrap();
+        assert_eq!((hover.start, hover.end), span);
+        assert_eq!(hover.value, "https://e.test");
+        assert_eq!(at(&s, 3, 0).unwrap().end, if count == 1 { 5 } else { 4 });
+    }
+}
+
+#[test]
+fn wrapped_link_crosses_history_and_stops_at_a_new_id() {
+    let mut s = Screen::new(4, 3);
+    let mut parser = trout::Parser::new();
+    parser.advance(
+        &mut s,
+        b"\x1b]8;id=x;https://e.test\x07abcdefghijkl\x1b]8;id=y;https://e.test\x07m\x1b]8;;\x07",
+    );
+    let targets = visible(&s);
+    assert_eq!(targets.len(), 2);
+    assert_eq!((targets[0].start, targets[0].end), (0, 7));
+    assert_eq!((targets[1].start, targets[1].end), (8, 8));
+    s.browse(1);
+    assert_eq!(visible(&s).len(), 1);
+    for (x, y) in [(0, 0), (2, 1), (3, 2)] {
+        let t = at(&s, x, y).unwrap();
+        assert_eq!((t.start, t.end), (0, 11));
+    }
 }

@@ -213,14 +213,14 @@ impl Ui {
                 .map(|t| (t.start, t.end))
         };
         let mut group = 0;
-        if let Some((a, b)) = next
-            && a / s.cols == cy
-            && b / s.cols == cy
-        {
+        if let Some((a, b)) = next {
             let row = s.view_row(cy);
-            if row[a % s.cols..=b % s.cols]
-                .iter()
-                .all(|cell| cell.link == row[cx].link)
+            if (a / s.cols == cy
+                && b / s.cols == cy
+                && row[a % s.cols..=b % s.cols]
+                    .iter()
+                    .all(|cell| cell.link == row[cx].link))
+                || (row[cx].link != 0 && s.link_at(cx, cy).is_some_and(targets::is_url))
             {
                 if s.grouped_link(row[cx].link) {
                     group = row[cx].link;

@@ -758,6 +758,13 @@ impl Screen {
     pub fn view_row(&self, y: usize) -> Cow<'_, [Cell]> {
         self.absolute_row(self.history_len() - self.offset() + y)
     }
+    #[cfg(feature = "desktop")]
+    pub fn view_wrapped(&self, y: usize) -> bool {
+        y < self.rows
+            && self
+                .extent(self.history_len() - self.offset() + y)
+                .wrapped()
+    }
     pub fn history_len(&self) -> usize {
         self.history.length()
     }
