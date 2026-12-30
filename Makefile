@@ -91,3 +91,7 @@ verify:
 .PHONY: features
 features:
 	@python3 tools/features.py "$(strip $(filter-out $(TROUT_DISABLE_FEATURES),$(TROUT_FEATURES)))" "$(strip $(filter-out $(TROUT_DISABLE_FEATURES),$(product_features)))" "$(strip $(TROUT_EXTRA_FEATURES))"
+
+.PHONY: appimage
+appimage:
+	bash packaging/appimage.sh

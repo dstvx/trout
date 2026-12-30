@@ -36,6 +36,12 @@ PNG decoding uses libpng, compressed image transfers use zlib and notifications 
 - `make stage-product PREFIX=/usr DESTDIR="$PWD/target/stage"` stages the binary, manuals, desktop files, notices and terminfo. Install ncurses tools for `tic`.
 - Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-0.1.0.ebuild) and [Exherbo](../packaging/exherbo/trout-0.1.0.exheres-0) recipes use the local source archive.
 
+## AppImage
+
+On Linux x86-64, run `bash tools/reproduce.sh` first. Install squashfs-tools with zstd support. Set `TROUT_APPIMAGE_RUNTIME` and `TROUT_APPIMAGE_LICENSE` to a verified [Type 2 runtime](https://github.com/AppImage/type2-runtime) file and its corresponding LICENSE. Run `make appimage` to wrap the checked package payload without downloading build inputs. Verify the printed digest before distribution.
+
+The image includes Trout, desktop files, manuals and terminfo. It uses the host glibc, Wayland, keyboard, font and image libraries. Use `--appimage-extract-and-run` if FUSE is unavailable.
+
 ## Distribution versions
 
 Cargo, source archives and the executable use `YEAR.MONTH.REVISION-rc.N` for candidates. Debian uses `~rcN`, Arch uses `rcN` and source recipe filenames use `_rcN` so a final release upgrades its candidates. Final versions omit the suffix.
