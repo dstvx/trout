@@ -932,7 +932,7 @@ impl Screen {
             }
             (a, b)
         };
-        let (a, mut b) = expand(&|c| !c.is_whitespace() && !"<>\\\"'`".contains(c));
+        let (a, mut b) = expand(&|c| !c.is_whitespace() && !"<>\\\"`".contains(c));
         let token: String = chars[a..=b].iter().map(|v| v.1).collect();
         if let Some(begin) = ["https://", "http://", "ftp://", "file://", "www."]
             .iter()
@@ -953,7 +953,7 @@ impl Screen {
                 let ch = chars[b].1;
                 if let Some((_, count)) = excess.iter_mut().find(|(r, n)| *r == ch && *n > 0) {
                     *count -= 1
-                } else if !".,;:!?".contains(ch) {
+                } else if !".,;:!?'".contains(ch) {
                     break;
                 }
                 b -= 1;

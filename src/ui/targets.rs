@@ -41,14 +41,14 @@ fn spawn(cmd: &mut Command) -> bool {
     }
 }
 fn token(s: &str) -> Option<&str> {
-    let mut v = s.trim_start_matches(['(', '[', '{']);
+    let mut v = s.trim_start_matches(['(', '[', '{', '\'']);
     // Delimiters can be nested in any order around a wrapped URL.
     let mut excess = [('(', ')'), ('[', ']'), ('{', '}')]
         .map(|(l, r)| (r, v.matches(r).count().saturating_sub(v.matches(l).count())));
     while let Some(c) = v.chars().next_back() {
         if let Some((_, n)) = excess.iter_mut().find(|(r, n)| c == *r && *n != 0) {
             *n -= 1;
-        } else if !".,;:!?".contains(c) {
+        } else if !".,;:!?'".contains(c) {
             break;
         }
         v = &v[..v.len() - c.len_utf8()];
@@ -94,7 +94,7 @@ pub fn visible(s: &Screen) -> Vec<Target> {
     }
     let first = base / s.cols;
     let mut push = |i: usize, c: char| {
-        if c.is_whitespace() || "<>\"'`".contains(c) {
+        if c.is_whitespace() || "<>\"`".contains(c) {
             if text.len() <= 4096
                 && let Some(v) = token(&text)
             {
@@ -147,7 +147,7 @@ pub fn at(s: &Screen, x: usize, y: usize) -> Option<Target> {
         if found.is_some() {
             return;
         }
-        if c.is_whitespace() || "<>\"'`".contains(c) {
+        if c.is_whitespace() || "<>\"`".contains(c) {
             if text.len() <= 4096
                 && let Some(v) = token(&text)
             {

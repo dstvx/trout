@@ -720,16 +720,7 @@ impl Ui {
             }
         }
     }
-    pub fn tick(&mut self, s: &mut Screen, timeout: &mut i32, ready: bool) -> bool {
-        let now = Instant::now();
-        if let Some((deadline, _)) = &self.notice {
-            if now >= *deadline {
-                self.notice = None;
-                self.refresh = true
-            } else {
-                wait(timeout, (*deadline - now).as_millis() as i32 + 1)
-            }
-        }
+    pub fn sync_offset(&mut self, s: &Screen) {
         if self.last_offset != s.offset() {
             self.prompt = None;
             self.last_offset = s.offset();
@@ -740,6 +731,18 @@ impl Ui {
             self.refresh = true;
             self.pointer_changed = true;
         }
+    }
+    pub fn tick(&mut self, s: &mut Screen, timeout: &mut i32, ready: bool) -> bool {
+        let now = Instant::now();
+        if let Some((deadline, _)) = &self.notice {
+            if now >= *deadline {
+                self.notice = None;
+                self.refresh = true
+            } else {
+                wait(timeout, (*deadline - now).as_millis() as i32 + 1)
+            }
+        }
+        self.sync_offset(s);
         if self.content_pending && ready {
             self.content_pending = false;
             match self.mode {
@@ -1128,6 +1131,22 @@ mod tests {
         assert_eq!(v[1].value, "/tmp/a");
         assert_eq!(targets::at(&s, 1, 1).unwrap().value, v[0].value);
         assert!(!targets::is_url("javascript:alert(1)"));
+    }
+    #[test]
+    fn wrapped_url_keeps_internal_apostrophes() {
+        let url = "https://example.org/jo's?q=a";
+        for (prefix, suffix) in [("", ""), ("'", "'."), ("(", ").")] {
+            let mut s = Screen::new(url.len() - 1, 3);
+            Parser::new().advance(&mut s, format!("{prefix}{url}{suffix}").as_bytes());
+            let hints = targets::visible(&s);
+            assert_eq!(hints.len(), 1);
+            assert_eq!(hints[0].value, url);
+            for i in prefix.len()..prefix.len() + url.len() {
+                assert_eq!(targets::at(&s, i % s.cols, i / s.cols).unwrap().value, url);
+                s.select(Some(s.unit(i, 2)));
+                assert_eq!(s.selected(), url);
+            }
+        }
     }
     #[test]
     fn uri_drop_quotes_paths_and_rejects_controls_and_remote_files() {

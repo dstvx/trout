@@ -522,6 +522,8 @@ impl Window {
             {
                 eprintln!("trout: {e}")
             }
+            // Page and wheel actions can change the target without motion.
+            self.ui.sync_offset(s);
             if std::mem::take(&mut self.ui.pointer_changed) {
                 changed |= self
                     .ui
@@ -915,4 +917,30 @@ fn pointer_leave_completes_queued_drag_once() {
         .push(Action::Pointer(14, 4, Mouse::Button(0, false), false));
     w.actions(&mut s);
     assert_eq!(w.input, b"\x1b[<0;1;1M\x1b[<0;2;1m");
+}
+
+#[cfg(all(feature = "desktop", feature = "history"))]
+#[test]
+fn stationary_pointer_follows_scrolled_links_in_same_frame() {
+    let mut w = Window::new();
+    let mut s = Screen::new(24, 2);
+    trout::Parser::new().advance(&mut s, b"https://example.org/a\r\n\x1b]8;;https://example.org/b\x07link\x1b]8;;\x07\r\nplain\r\nlast");
+    let pad = trout::appearance().pad as i32;
+    w.pointer = (pad + 1, pad + 1);
+    w.ui.pointer_changed = true;
+    for (page, expected) in [(0, false), (1, true), (1, true), (-2, false)] {
+        w.actions.push(Action::Page(page));
+        w.actions(&mut s);
+        w.ui.tick(&mut s, &mut -1, true);
+        assert_eq!(w.ui.over_link(), expected, "page {page}");
+        if expected {
+            w.ui.click(&s, 0, 0, 1, true);
+            let expected_url = if s.offset() == 1 {
+                "https://example.org/b"
+            } else {
+                "https://example.org/a"
+            };
+            assert_eq!(w.ui.copy.take().unwrap().0, expected_url);
+        }
+    }
 }
