@@ -8,18 +8,19 @@ license=(Apache-2.0)
 depends=(wayland libxkbcommon fontconfig libpng zlib gcc-libs glibc)
 makedepends=(rust wayland-protocols pkgconf ncurses)
 optdepends=('xdg-utils: open links' 'glib2: command notifications' 'harfbuzz: scaled text shaping')
-source=("$pkgname-$pkgver.tar.gz")
-# Locally generated input. Replace with the published digest before sharing.
-sha256sums=('SKIP')
+_source="$pkgname-${pkgver/rc/-rc.}"
+source=("$_source.tar.gz")
+# Read the source digest from the verified release manifest.
+sha256sums=("${TROUT_SOURCE_SHA256:-}")
 build() {
-    cd "$pkgname-$pkgver"
+    cd "$_source"
     make product CARGO_FLAGS=--frozen
 }
 check() {
-    cd "$pkgname-$pkgver"
+    cd "$_source"
     make check-product CARGO_FLAGS=--frozen
 }
 package() {
-    cd "$pkgname-$pkgver"
+    cd "$_source"
     make stage-product CARGO_FLAGS=--frozen PREFIX=/usr DESTDIR="$pkgdir"
 }

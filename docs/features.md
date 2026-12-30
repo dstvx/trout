@@ -36,6 +36,12 @@ PNG decoding uses libpng, compressed image transfers use zlib and notifications 
 - `make stage-product PREFIX=/usr DESTDIR="$PWD/target/stage"` stages the binary, manuals, desktop files, notices and terminfo. Install ncurses tools for `tic`.
 - Run `cargo fetch --locked` before `make dist`, `make deb` or `make arch`. These create local packages under `target/packages`. The [Arch](../packaging/arch/PKGBUILD), [Gentoo](../packaging/gentoo/trout-0.1.0.ebuild) and [Exherbo](../packaging/exherbo/trout-0.1.0.exheres-0) recipes use the local source archive.
 
+## Distribution versions
+
+Cargo, source archives and the executable use `YEAR.MONTH.REVISION-rc.N` for candidates. Debian uses `~rcN`, Arch uses `rcN` and source recipe filenames use `_rcN` so a final release upgrades its candidates. Final versions omit the suffix.
+
+For a local Arch build, put the vendored archive beside the PKGBUILD and set `TROUT_SOURCE_SHA256` to the archive digest from the verified release manifest before running `makepkg`. For a private source build, use the digest printed by your own `make dist`. Gentoo and Exherbo use the original archive filename in their distfiles directory.
+
 ## Keeping packages current
 
 After changing the version in Cargo.toml, run `cargo check` to refresh Cargo.lock and `make sync-packaging` to update the Arch version, Gentoo and Exherbo filenames, recipe links and feature matrix. Review the changes before committing. Python 3.11 or later is required.

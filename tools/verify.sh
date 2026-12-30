@@ -26,7 +26,7 @@ for script in tools/*.sh; do bash -n "$script"; done
 for recipe in packaging/gentoo/*.ebuild packaging/exherbo/*.exheres-0; do
     for selection in full lean; do
         (
-            P=trout PNV=trout DEPEND= TEMP="$root" T="$root"
+            P=trout PNV=trout WORKDIR="$root" WORKBASE="$root" DEPEND= TEMP="$root" T="$root"
             use() { [[ $selection == full ]]; }
             option() { use "$1"; }
             source "$recipe"

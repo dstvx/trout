@@ -54,6 +54,7 @@ sync-packaging:
 	python3 tools/check_package.py --write
 
 check-packaging:
+	python3 tools/test_versions.py
 	python3 tools/check_package.py
 
 .PHONY: install-desktop

@@ -2,7 +2,7 @@
 # Local binary packages for apt and pacman. Never writes into the host prefix.
 set -euo pipefail
 export LC_ALL=C SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+version=$(python3 tools/package_version.py "$1")
 case $(uname -m) in
     x86_64) debarch=amd64 ;;
     aarch64) debarch=arm64 ;;
@@ -25,7 +25,7 @@ Version: $version-1
 Architecture: $debarch
 Section: x11
 Priority: optional
-Maintainer: Local builder <builder@localhost.invalid>
+Maintainer: dstvx <dstvx@users.noreply.github.com>
 Installed-Size: $(( (size+1023)/1024 ))
 Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libwayland-client0, libxkbcommon0, libfontconfig1, libpng16-16t64 | libpng16-16, zlib1g
 Recommends: fonts-dejavu-core, xdg-utils, libglib2.0-0t64 | libglib2.0-0, libharfbuzz0b
@@ -49,6 +49,7 @@ END
 arch)
     # Share the local Arch recipe's dependency and license declarations.
     source packaging/arch/PKGBUILD
+    test "$pkgver" = "$version"
     cd "$root"
     cat >.PKGINFO <<END
 pkgname = $pkgname
@@ -56,7 +57,7 @@ pkgbase = $pkgname
 pkgver = $version-$pkgrel
 pkgdesc = $pkgdesc
 builddate = $SOURCE_DATE_EPOCH
-packager = Local builder
+packager = dstvx <dstvx@users.noreply.github.com>
 size = $size
 arch = $(uname -m)
 END

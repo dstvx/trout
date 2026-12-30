@@ -58,6 +58,6 @@ Use calendar versions `YEAR.MONTH.REVISION` with unpadded numbers. Start at zero
 
 An example release sequence is `v2026.12.0-rc.1`, `v2026.12.0-rc.2`, `v2026.12.0`, `v2026.12.1`. A new January line starts at `v2027.1.0`. Document breaking changes separately because the date conveys no compatibility guarantee.
 
-Only release preparation changes the package version. Follow the [packaging procedure](features.md#keeping-packages-current). The tag must equal `v` plus the Cargo version. The current validator accepts numeric versions only. Before the first RC, add and test prerelease support and package upgrade ordering.
+Only release preparation changes the package version. Follow the [packaging procedure](features.md#keeping-packages-current). The tag must equal `v` plus the Cargo version. See [distribution versions](features.md#distribution-versions) for package-specific names.
 
 Tagging and publishing require explicit maintainer approval. Never move a published tag. Attach the verified source bundle, executable, packages, checksums and release notes to the release. Mark candidates as prereleases.

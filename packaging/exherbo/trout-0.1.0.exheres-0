@@ -1,6 +1,7 @@
 # Local exheres. Place the make dist archive in the distfiles directory.
 SUMMARY="Native Wayland terminal with optional inline images"
-DOWNLOADS="${PNV}.tar.gz"
+DOWNLOADS="${PNV/_rc/-rc.}.tar.gz"
+WORK="${WORKBASE}/${PNV/_rc/-rc.}"
 RESTRICT="fetch mirror"
 LICENCES="Apache-2.0"
 SLOT="0"

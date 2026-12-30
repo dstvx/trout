@@ -43,12 +43,17 @@ if [[ -n ${TROUT_REPRO_PACKAGES:-} ]]; then
 fi
 
 if (( $# == 0 )); then
+    debver=$(python3 tools/package_version.py deb)
+    archver=$(python3 tools/package_version.py arch)
     cd "$out"
     name=$(basename "$archive" .tar.gz)
     binary=$name-$(uname -m)
     # Inspect both package formats, including the fallback ar-based deb.
-    deb=("${name/-/_}"-*_*.deb)
-    arch=("$name"-*.pkg.tar.zst)
+    deb=("trout_$debver"-*_*.deb)
+    arch=("trout-$archver"-*.pkg.tar.zst)
+    test "${#deb[@]}" = 1 && test "${#arch[@]}" = 1 || exit 1
+    ar p "${deb[0]}" control.tar.xz | tar xJOf - ./control | grep -Fx "Version: $debver-1"
+    tar --zstd -xOf "${arch[0]}" .PKGINFO | grep -Fx "pkgver = $archver-1"
     ar p "${deb[0]}" data.tar.xz | tar xJf - -C "$tmp/first"
     tar --zstd -xf "${arch[0]}" -C "$tmp/second"
     for root in "$tmp/first/usr" "$tmp/second/usr"; do

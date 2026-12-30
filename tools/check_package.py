@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tomllib
 
+from package_version import versions
+
 
 def require(condition, message):
     if not condition:
@@ -29,21 +31,24 @@ parser.add_argument("--binary", type=Path)
 args = parser.parse_args()
 manifest = tomllib.loads(Path("Cargo.toml").read_text())
 version = manifest["package"]["version"]
-require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Expected a numeric release version")
+try:
+    formatted = versions(version)
+except ValueError as error:
+    sys.exit(str(error))
 if os.getenv("GITHUB_REF_TYPE") == "tag":
     require(os.environ["GITHUB_REF_NAME"] == f"v{version}", "Tag and Cargo.toml disagree")
 
 arch = Path("packaging/arch/PKGBUILD")
 require(re.search(r"^pkgver=", arch.read_text(), re.M), "Missing Arch pkgver")
-update(arch, re.sub(r"^pkgver=.*$", f"pkgver={version}", arch.read_text(), flags=re.M))
+update(arch, re.sub(r"^pkgver=.*$", f"pkgver={formatted['arch']}", arch.read_text(), flags=re.M))
 doc = Path("docs/features.md")
 text = doc.read_text()
 for distro, suffix in [("gentoo", "ebuild"), ("exherbo", "exheres-0")]:
     recipes = list(Path("packaging", distro).glob(f"trout-*.{suffix}"))
     require(len(recipes) == 1, f"Expected one {distro} recipe")
     path = recipes[0]
-    expected = path.with_name(f"trout-{version}.{suffix}")
-    text = re.sub(rf"packaging/{distro}/trout-[0-9.]+\.{suffix}", str(expected), text)
+    expected = path.with_name(f"trout-{formatted['recipe']}.{suffix}")
+    text = re.sub(rf"packaging/{distro}/trout-[0-9.]+(?:_rc[0-9]+)?\.{suffix}", str(expected), text)
     require(str(expected) in text, f"Missing recipe link for {distro}")
     if path != expected:
         require(args.write, f"{path} is stale. Run make sync-packaging")
