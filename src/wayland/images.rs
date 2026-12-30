@@ -111,6 +111,21 @@ fn blend_row(out: &mut [u32], src: &[u8], alpha: bool, solid: bool) {
         }
         return;
     }
+    // Probe once per row. Photographs and gradients should not pay a
+    // run-length test at every translucent pixel.
+    let pixels = &pixels[..out.len()];
+    #[cfg(feature = "image-runs")]
+    if let Some(first) = pixels.first_chunk::<4>()
+        && (1..255).contains(&first[0][3])
+        && first[1..].iter().all(|p| *p == first[0])
+    {
+        return blend_alpha::<true>(out, pixels, alpha);
+    }
+    blend_alpha::<false>(out, pixels, alpha);
+}
+
+fn blend_alpha<const RUNS: bool>(out: &mut [u32], pixels: &[[u8; 4]], alpha: bool) {
+    let rgb = |c: [u8; 4]| u32::from_be_bytes([255, c[0], c[1], c[2]]);
     let mut i = 0;
     while i < out.len() {
         let a = pixels[i][3];
@@ -127,7 +142,8 @@ fn blend_row(out: &mut [u32], src: &[u8], alpha: bool, solid: bool) {
             }
         } else {
             #[cfg(feature = "image-runs")]
-            if i + 4 <= pixels.len() && pixels[i + 1..i + 4].iter().all(|&v| v == pixels[i]) {
+            if RUNS && i + 4 <= pixels.len() && pixels[i + 1..i + 4].iter().all(|&v| v == pixels[i])
+            {
                 let start = i;
                 i += 4;
                 while i < pixels.len() && pixels[i] == pixels[start] {
@@ -445,6 +461,27 @@ fn runs_match_over() {
             for (p, c) in output.into_iter().zip(bytes.chunks_exact(4)) {
                 assert_eq!(p, over(0x20304050, c, alpha))
             }
+        }
+    }
+}
+
+#[test]
+fn run_prefix_and_tail_match_individual_pixels() {
+    for len in 0..=41 {
+        let src: Vec<_> = (0..len + 5)
+            .flat_map(|i| [56, 20, 37, [1, 255, 0, 127, 254][i / 7 % 5]])
+            .collect();
+        for alpha in [true, false] {
+            let mut dst: Vec<u32> = (0..len as u32)
+                .map(|i| i.wrapping_mul(0x69173a51))
+                .collect();
+            let expected: Vec<_> = dst
+                .iter()
+                .zip(src.chunks_exact(4))
+                .map(|(&p, c)| over(p, c, alpha))
+                .collect();
+            blend_row(&mut dst, &src, alpha, false);
+            assert_eq!(dst, expected);
         }
     }
 }

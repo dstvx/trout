@@ -171,24 +171,24 @@ impl Screen {
             self.prepare_row(p);
             let row = &mut self.cells[p * cols..(p + 1) * cols];
             let mut split = false;
-            while end < cols {
-                #[cfg(all(feature = "vector-parser", target_arch = "x86_64"))]
-                if cols - end >= 8
-                    && let Some(chunk) = bytes[n..].first_chunk::<16>()
-                    && (195..=203).contains(&chunk[0])
-                    && let Some(codes) = latin_pairs(chunk)
-                {
-                    split = row[end + 7].wide;
-                    pen.wide = false;
-                    for (cell, code) in row[end..end + 8].iter_mut().zip(codes) {
-                        pen.ch = char::from_u32(code.into()).unwrap();
-                        *cell = pen;
-                    }
-                    last = Some((pen.ch, '\0'));
-                    n += 16;
-                    end += 8;
-                    continue;
+            // Check for a Latin run once at entry. Mixed rows retain the scalar loop.
+            #[cfg(all(feature = "vector-parser", target_arch = "x86_64"))]
+            while cols - end >= 8
+                && let Some(chunk) = bytes[n..].first_chunk::<16>()
+                && (195..=203).contains(&chunk[0])
+                && let Some(codes) = latin_pairs(chunk)
+            {
+                split = row[end + 7].wide;
+                pen.wide = false;
+                for (cell, code) in row[end..end + 8].iter_mut().zip(codes) {
+                    pen.ch = char::from_u32(code.into()).unwrap();
+                    *cell = pen;
                 }
+                last = Some((pen.ch, '\0'));
+                n += 16;
+                end += 8;
+            }
+            while end < cols {
                 let Some((ch, size)) = scalar(&bytes[n..]) else {
                     break;
                 };

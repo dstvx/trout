@@ -91,7 +91,7 @@ CI runs metadata checks for documentation changes and adds native, package and d
 | `history` | yes | yes | yes |  |
 | `history-dictionary` | – | – | – | `cold-history` |
 | `idle-buffers` | – | yes | yes |  |
-| `image-runs` | – | – | – | `images` |
+| `image-runs` | – | – | yes | `images` |
 | `image-tiles` | – | – | – | `images` |
 | `images` | – | – | yes |  |
 | `ime` | – | – | – |  |
@@ -120,6 +120,6 @@ CI runs metadata checks for documentation changes and adds native, package and d
 | `stream-copy` | – | – | – | `damage-history` |
 | `symbols` | yes | yes | yes |  |
 | `tile-budget` | – | – | – | `image-tiles` |
-| `vector-parser` | – | – | – |  |
+| `vector-parser` | – | – | yes |  |
 | `wallpaper` | – | – | yes | `desktop` |
 | `width-pages` | – | – | – | `dep:unicode-width` |

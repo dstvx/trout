@@ -1202,3 +1202,23 @@ fn scaled_selector_advance_matches_complete_cluster() {
         }
     }
 }
+
+#[test]
+fn latin_runs_and_repeated_sgr_match_split_reads() {
+    let input = "\x1b[1;38;5;144mÀéøçàèñßùπ\x1b[0m\x1b[1;38;5;144mÊÇÊÇÊÇÊÇ\x1b[0123D\x1b[6n";
+    for cols in [7, 8, 9, 16, 48] {
+        let read = |n| {
+            let mut s = Screen::new(cols, 4);
+            let mut p = Parser::new();
+            for chunk in input.as_bytes().chunks(n) {
+                p.advance(&mut s, chunk);
+            }
+            let grid: Vec<_> = (0..4).map(|y| s.row(y).to_vec()).collect();
+            (grid, s.x, s.y, s.replies)
+        };
+        let baseline = read(1);
+        for n in 2..=input.len() {
+            assert_eq!(read(n), baseline, "cols {cols} chunk {n}");
+        }
+    }
+}

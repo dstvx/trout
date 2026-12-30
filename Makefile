@@ -45,7 +45,7 @@ product-small:
 
 # Build both renderers into one executable. Keep packaging overrides intact.
 .PHONY: product install-product check-product
-product_features = $(TROUT_FEATURES) $(TROUT_PRODUCT_IMAGES) $(TROUT_PRODUCT_BLEND) $(if $(filter fontconfig,$(TROUT_FEATURES)),font-cache) shared-glyphs mono-advance fast-spawn lazy-xkb late-font gradient-cursor bold-font wallpaper command-notify
+product_features = $(TROUT_FEATURES) $(TROUT_PRODUCT_IMAGES) $(if $(filter images,$(filter-out $(TROUT_DISABLE_FEATURES),$(TROUT_PRODUCT_IMAGES))),image-runs) vector-parser $(TROUT_PRODUCT_BLEND) $(if $(filter fontconfig,$(TROUT_FEATURES)),font-cache) shared-glyphs mono-advance fast-spawn lazy-xkb late-font gradient-cursor bold-font wallpaper command-notify
 product install-product check-product:
 	TROUT_RELR="$(TROUT_RELR)" $(MAKE) $(if $(filter product,$@),all,$(subst -product,,$@)) TROUT_PROFILE=product TROUT_PRESET=product
 
