@@ -1472,7 +1472,9 @@ impl Screen {
                 _ => (),
             },
             'A' | 'F' => self.vertical(if action == 'F' { 0 } else { x }, n, false),
-            'B' | 'e' | 'E' => self.vertical(if action == 'E' { 0 } else { x }, n, true),
+            // VPR is page-relative. Only origin mode limits it to the margins.
+            'e' => self.goto(x, y + n),
+            'B' | 'E' => self.vertical(if action == 'E' { 0 } else { x }, n, true),
             'C' | 'a' => self.goto(x + n, y),
             'D' => self.goto(x.saturating_sub(n), y),
             'I' if !self.pending => self.tab(n, false),

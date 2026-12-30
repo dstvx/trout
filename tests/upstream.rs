@@ -490,7 +490,7 @@ fn long_scaled_grapheme() {
 // Stop at the margin in the direction of motion unless already past it.
 #[test]
 fn vertical_motion_respects_directional_scroll_margins() {
-    for action in ['A', 'B', 'e', 'E', 'F'] {
+    for action in ['A', 'B', 'E', 'F'] {
         for (from, up, down) in [(2, 1, 7), (3, 3, 7), (5, 3, 7), (7, 3, 7), (9, 3, 10)] {
             let row = if matches!(action, 'A' | 'F') {
                 up
@@ -1113,5 +1113,21 @@ fn reset_preserves_replies_already_queued_for_the_pty() {
         assert_eq!(sent, b"\x1b[2;4R\x1b[1;1R", "split {split}");
         assert_eq!(s.mouse, 0);
         assert!(!s.bracketed);
+    }
+}
+
+#[test]
+fn relative_vertical_position_uses_page_except_in_origin_mode() {
+    for (mode, limit) in [("", 5), ("\x1b[?6h", 3)] {
+        for from in [1, 2, 3] {
+            let input = format!("\x1b[2;4r{mode}\x1b[{from};3H\x1b[65535e");
+            for split in 0..=input.len() {
+                let mut s = Screen::new(8, 6);
+                let mut p = Parser::new();
+                p.advance(&mut s, &input.as_bytes()[..split]);
+                p.advance(&mut s, &input.as_bytes()[split..]);
+                assert_eq!((s.x, s.y), (2, limit));
+            }
+        }
     }
 }
