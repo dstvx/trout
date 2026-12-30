@@ -238,3 +238,139 @@ fn split_emoji_selector_matches_cluster_width() {
     }
     assert!(checked > 12000);
 }
+
+#[test]
+fn malformed_controls_recover_at_the_next_final_or_escape() {
+    for control in [
+        "\x1b[1?25l",
+        "\x1b[1!p",
+        "\x1b[?4 q",
+        "\x1b[1;2 q",
+        "\x1b[1;2$p",
+        "\x1b[4$1p",
+        "\x1b[!1p",
+        "\x1b[2 1q",
+        "\x1b[4$q",
+        "\x1b[!q",
+        "\x1b[2 p",
+        "\x1b( #8",
+        "\x1bPignored\x07still ignored\x1b\\",
+        "\x1b]2;cancelled\x1b[m",
+        "\x1b_Gcancelled\x1b[m",
+        &format!("\x1b[{}31m", "1;".repeat(32)),
+        &format!("\x1b[{}31m", "1:".repeat(32)),
+    ] {
+        let bytes = format!("A{control}B\x1b[6n");
+        for cut in 0..=bytes.len() {
+            let (mut s, mut p) = (Screen::new(12, 2), Parser::new());
+            let (head, tail) = bytes.as_bytes().split_at(cut);
+            p.advance(&mut s, head);
+            p.advance(&mut s, tail);
+            assert_eq!(s.replies, b"\x1b[1;3R", "{control:?} cut {cut}");
+            assert_eq!(s.row(0)[0].ch, 'A');
+            assert_eq!(s.row(0)[1].ch, 'B');
+            assert_eq!(s.row(0)[1].fg, trout::FG);
+            #[cfg(feature = "desktop")]
+            assert!(p.title.is_none());
+        }
+    }
+}
+
+#[test]
+fn charset_and_insert_modes_survive_batched_controls() {
+    let input =
+        "\x1b(0\x1b[38;5;196mq\x1b[m\x1b[0m\x1b[m_\r\n界\x1b(B\x1b[4h\r\nZ\r語\x1b[4l\x1b[6n";
+    for chunk in 1..=input.len() {
+        let (mut s, mut p) = (Screen::new(10, 4), Parser::new());
+        for part in input.as_bytes().chunks(chunk) {
+            p.advance(&mut s, part);
+        }
+        assert_eq!(s.row(0)[0].ch, '─');
+        assert_eq!(s.row(0)[0].fg, 0xff0000);
+        assert_eq!(s.row(0)[1].ch, '\u{a0}');
+        assert_eq!(s.row(0)[1].fg, trout::FG);
+        assert_eq!(s.row(1)[0].ch, '界');
+        assert_eq!(s.row(2)[0].ch, '語');
+        assert_eq!(s.row(2)[2].ch, 'Z');
+        assert_eq!(s.replies, b"\x1b[3;3R");
+    }
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn invalid_osc_requests_cannot_publish_desktop_state() {
+    let (mut s, mut p) = (Screen::new(10, 2), Parser::new());
+    for body in [
+        "7;file://",
+        "7;file:///tmp/%00",
+        "7;file:///tmp/%zz",
+        "52;c",
+        "52;p;YQ==",
+        "52;c;",
+        "52;c;AA==",
+        "52;c;/w==",
+        "133;D;9",
+    ] {
+        p.advance(&mut s, format!("\x1b]{body}\x07").as_bytes());
+        assert!(
+            p.cwd.is_none() && p.clipboard.is_none() && p.completed.is_none(),
+            "{body}"
+        );
+    }
+    p.advance(&mut s, b"\x1b]2;invalid\xff\x07");
+    assert!(p.title.is_none());
+    p.advance(&mut s, b"\x1b]2;a\tb\x07\x1b]7;file:///tmp/a%20b\x07");
+    assert_eq!(p.title.as_deref(), Some("ab"));
+    assert_eq!(p.cwd.as_deref(), Some(std::path::Path::new("/tmp/a b")));
+    assert!(s.replies.is_empty());
+}
+
+#[cfg(feature = "notifications")]
+#[test]
+fn notification_limits_count_bytes_and_preserve_pending_message() {
+    let (mut s, mut p) = (Screen::new(10, 2), Parser::new());
+    let title = "é".repeat(64);
+    let body = "é".repeat(1024);
+    for (a, b) in [
+        (&title[..], &body[..]),
+        (&format!("{title}!"), "x"),
+        ("", ""),
+        ("x", &format!("{body}!")),
+    ] {
+        p.advance(&mut s, format!("\x1b]777;notify;{a};{b}\x07").as_bytes());
+    }
+    assert_eq!(p.take_notification(), Some((title, body)));
+}
+
+#[test]
+fn oversized_and_unknown_control_strings_recover_without_leaking_payloads() {
+    for start in [b"\x1b]2;".as_slice(), b"\x1b_unknown", b"\x1b_G", b"\x1bP"] {
+        let (mut s, mut p) = (Screen::new(10, 2), Parser::new());
+        p.advance(&mut s, start);
+        p.advance(&mut s, &[b'x'; 8192]);
+        p.advance(&mut s, b"extra\t\x1b\\Z\x1b[6n");
+        assert_eq!(s.row(0)[0].ch, 'Z');
+        assert_eq!(s.replies, b"\x1b[1;2R");
+        #[cfg(feature = "desktop")]
+        assert!(p.title.is_none());
+    }
+}
+
+#[test]
+fn fragmented_indexed_colors_and_incomplete_sgr() {
+    let input = b"\x1b[38;5;196mA\x1b[mB\x1b[38;5;21m\x1b[38;5;46;1mC\x1b[0m\x1b[38mD\x1b[1;48mE\x1b[0000mF\x1b[1;2C\x1b[6n";
+    for cut in 0..=input.len() {
+        let (mut s, mut p) = (Screen::new(14, 2), Parser::new());
+        p.advance(&mut s, &input[..cut]);
+        p.advance(&mut s, &input[cut..]);
+        let row = s.row(0);
+        assert_eq!(row[0].fg, 0xff0000);
+        assert_eq!(row[1].fg, trout::FG);
+        assert_eq!(row[2].fg, 0x00ff00);
+        assert!(row[2].bold);
+        assert_eq!(row[3].fg, trout::FG);
+        assert_eq!(row[4].bg, trout::BG);
+        assert!(!row[5].bold);
+        assert_eq!(s.replies, b"\x1b[1;8R", "cut {cut}");
+    }
+}

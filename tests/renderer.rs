@@ -122,3 +122,80 @@ fn composite_uploads_source_pixels_then_detaches() {
     assert!(requests.any(|line| line.contains(".set_destination(")));
     assert!(requests.any(|line| line.contains(".attach(nil, 0, 0)")));
 }
+
+#[test]
+fn cli_rejects_invalid_appearance_before_connecting() {
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_trout"))
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("XDG_RUNTIME_DIR")
+            .env_remove("TROUT_DIAGNOSTICS")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (flag, value, message) in [
+        ("--padding", "129", "0..128"),
+        ("--line-spacing", "33", "0..32"),
+        ("--cursor", "dot", "expected block"),
+        ("--cursor-color", "#ffaa", "RRGGBB"),
+        ("--selection-bg", "gggggg", "RRGGBB"),
+        ("--text-filter", "none", "soft|crisp"),
+        ("--app-id", "", "application ID"),
+        ("--drawer", "50,0", "PERCENT,LEFT,RIGHT"),
+    ] {
+        let out = invoke(&[flag, value, "--version"]);
+        assert_eq!(out.status.code(), Some(1), "{flag}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(message),
+            "{flag}"
+        );
+    }
+    for cursor in ["beam", "block", "underline", "outline"] {
+        let out = invoke(&[
+            "--padding",
+            "128",
+            "--line-spacing",
+            "32",
+            "--cursor",
+            cursor,
+            "--scrollbar",
+            "off",
+            "--selection-fg",
+            "#123456",
+            "--selection-bg",
+            "ffffff",
+            "--cursor-color",
+            "00bbff",
+            "--text-filter",
+            "crisp",
+            "--app-id",
+            "trout-test",
+            "--version",
+        ]);
+        assert!(out.status.success());
+        assert_eq!(
+            out.stdout,
+            concat!("trout ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+        );
+    }
+}
+
+#[cfg(feature = "images")]
+#[test]
+fn png_preview_rejects_invalid_data_before_emitting_graphics() {
+    let preview = |file| {
+        Command::new(env!("CARGO_BIN_EXE_trout"))
+            .args(["--icat", file])
+            .output()
+            .unwrap()
+    };
+    let invalid = preview("Cargo.toml");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    let png = preview("packaging/trout.png");
+    assert!(png.status.success());
+    assert!(png.stdout.starts_with(b"\x1b_Ga=T,f=100,t=d,q=2,"));
+    assert!(png.stdout.ends_with(b"\x1b\\\r\n"));
+}
