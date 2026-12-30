@@ -1572,8 +1572,9 @@ impl Screen {
                 2 => self.erase(y, 0, w),
                 _ => (),
             },
-            'X' => self.erase(y, x, (x + n).min(w)),
-            '@' | 'P' => self.shift(action == '@', n),
+            // At delayed wrap the insertion point is past the last cell.
+            'X' if !self.pending => self.erase(y, x, (x + n).min(w)),
+            '@' | 'P' if !self.pending => self.shift(action == '@', n),
             'L' | 'M' if (self.top..self.bottom).contains(&y) => {
                 if action == 'M' {
                     self.break_wrap(self.bottom - 1);

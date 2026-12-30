@@ -1147,3 +1147,20 @@ fn reverse_video_does_not_swap_erase_background() {
         assert_eq!((s.row(0)[0].fg, s.row(0)[0].bg), (0x00ff00, 0xff0000));
     }
 }
+
+#[test]
+fn edits_beyond_the_right_margin_leave_delayed_wrap_intact() {
+    for op in ["@", "1P", "2@", "65535P", "X", "3X"] {
+        for text in ["abcd", "ab界"] {
+            let mut s = Screen::new(4, 2);
+            let mut p = Parser::new();
+            p.advance(&mut s, text.as_bytes());
+            let line = s.row(0).to_vec();
+            p.advance(&mut s, format!("\x1b[{op}").as_bytes());
+            assert!(s.wrap_pending());
+            assert_eq!(s.row(0), line, "{op} {text}");
+            p.advance(&mut s, b"Z");
+            assert_eq!(row(&s, 1), "Z");
+        }
+    }
+}
