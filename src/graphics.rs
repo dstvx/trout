@@ -57,8 +57,6 @@ struct Placement {
     y: i32,
     cols: u32,
     rows: u32,
-    w: u32,
-    h: u32,
 }
 #[derive(Default)]
 struct Command {
@@ -146,7 +144,6 @@ fn parse(header: &str) -> Command {
             c.unsupported = true;
             continue;
         };
-        let ch = val.as_bytes().first().copied().unwrap_or(0);
         // Never alias a malformed image or placement ID to ID zero.
         let value = match key {
             "a" | "d" | "t" | "o" | "z" => 0,
@@ -159,7 +156,9 @@ fn parse(header: &str) -> Command {
             },
         };
         match key {
-            "a" => c.action = ch,
+            "a" if val.len() == 1 && val.as_bytes()[0].is_ascii_alphabetic() => {
+                c.action = val.as_bytes()[0]
+            }
             "i" => c.id = value,
             "s" => c.width = value,
             "v" => c.height = value,
@@ -171,7 +170,9 @@ fn parse(header: &str) -> Command {
             "q" => c.quiet = value,
             "m" => c.more = value == 1,
             "C" => c.stay = value == 1,
-            "d" => c.delete = ch,
+            "d" if val.len() == 1 && val.as_bytes()[0].is_ascii_alphabetic() => {
+                c.delete = val.as_bytes()[0]
+            }
             "f" => c.format = value,
             "t" if val == "d" => (),
             "o" if val == "z" => c.compressed = true,
@@ -307,8 +308,12 @@ impl Screen {
             return;
         }
         let msg = result.err().unwrap_or("OK");
-        self.replies
-            .extend(format!("\x1b_Gi={};{msg}\x1b\\", c.id).bytes());
+        use std::io::Write;
+        if c.pid == 0 {
+            write!(self.replies, "\x1b_Gi={};{msg}\x1b\\", c.id).unwrap();
+        } else {
+            write!(self.replies, "\x1b_Gi={},p={};{msg}\x1b\\", c.id, c.pid).unwrap();
+        }
     }
     fn image_command(&mut self, c: &mut Command, mut data: Vec<u8>) -> Outcome<()> {
         let g = &mut self.images;
@@ -533,16 +538,6 @@ impl Screen {
         if list.iter().filter(|p| !p.generated && !replace(p)).count() >= MAX {
             return Err("ENOSPC:placements");
         }
-        let w = if c.cols == 0 {
-            region[2]
-        } else {
-            c.cols.min(65535) * crate::appearance().width as u32
-        };
-        let h = if c.rows == 0 {
-            region[3]
-        } else {
-            c.rows.min(65535) * crate::appearance().pitch as u32
-        };
         g.moved = true;
         let placement = Placement {
             clip_rows: [0, u32::MAX],
@@ -557,8 +552,6 @@ impl Screen {
             y: c.y as i32,
             cols: c.cols.min(65535),
             rows: c.rows.min(65535),
-            w,
-            h,
         };
         if let Some((prior, rows)) = patch
             && prior == placement
@@ -571,10 +564,10 @@ impl Screen {
             &mut g.placements
         };
         list.retain(|p| !p.generated && !replace(p));
-        let index = list.partition_point(|p| p.z <= placement.z);
-        list.insert(index, placement);
+        placement.insert_into(list);
         self.dirty.mark(self.origin);
         if !c.stay && !c.virtual_image {
+            let (_, _, w, h) = placement.rect(0);
             let x =
                 (self.x + w.div_ceil(crate::appearance().width as u32) as usize).min(self.cols - 1);
             for _ in 1..h
@@ -597,6 +590,11 @@ fn crop([x, y, w, h]: [u32; 4], im: &Image) -> Outcome<[u32; 4]> {
 }
 
 impl Placement {
+    fn insert_into(self, list: &mut Vec<Self>) {
+        let index = list.partition_point(|p| (p.z, p.id) <= (self.z, self.id));
+        list.insert(index, self);
+    }
+
     fn visible(&self, height: u32) -> std::ops::Range<usize> {
         let pitch = crate::appearance().pitch as u32;
         let offset = |row: u32| {
@@ -611,15 +609,20 @@ impl Placement {
         let ui = crate::appearance();
         let x = (self.col * ui.width as u32).saturating_add(self.x);
         let y = ((self.row + viewport) * ui.pitch as i32).saturating_add(self.y);
-        let w = if self.cols == 0 {
-            self.w
-        } else {
-            self.cols * ui.width as u32
+        let [_, _, sw, sh] = self.crop;
+        let w = self.cols * ui.width as u32;
+        let h = self.rows * ui.pitch as u32;
+        // Infer a missing axis from the crop, with the same cell limit as
+        // an explicit dimension. Recompute after a zoom or scale change.
+        let scaled = |n: u32, src: u32, den: u32, cell: usize| {
+            let num = u64::from(n) * u64::from(src) + u64::from(den / 2);
+            (num / u64::from(den)).clamp(1, 65535 * cell as u64) as u32
         };
-        let h = if self.rows == 0 {
-            self.h
-        } else {
-            self.rows * ui.pitch as u32
+        let (w, h) = match (w, h) {
+            (0, 0) => (sw, sh),
+            (0, h) => (scaled(h, sw, sh, ui.width), h),
+            (w, 0) => (w, scaled(w, sh, sw, ui.pitch)),
+            size => size,
         };
         (x, y, w, h)
     }
@@ -1024,7 +1027,7 @@ impl Screen {
                 p.cols = (x - start) as u32;
                 p.rows = 1;
                 p.generated = true;
-                draws.insert(draws.partition_point(|q| q.z <= p.z), p);
+                p.insert_into(&mut draws);
             }
         }
         self.images.placements = draws;
@@ -1317,4 +1320,60 @@ fn pinned_footer_and_scrolled_images_keep_their_anchors() {
     p.advance(&mut s, b"\x1b[3J");
     assert_eq!(s.images.placements.len(), 1);
     assert_eq!(s.images.placements[0].row, 3);
+}
+
+#[test]
+fn placement_replies_identify_the_request_across_packet_boundaries() {
+    let data = b"\x1b_Ga=T,i=7,p=3,s=1,v=1,f=24,C=1;/wAA\x1b\\\x1b_Ga=p,i=8,p=4\x1b\\\x1b_Ga=p,i=7,p=5,q=1,C=1\x1b\\";
+    for split in 0..=data.len() {
+        let mut s = Screen::new(20, 5);
+        let mut parser = crate::Parser::new();
+        parser.advance(&mut s, &data[..split]);
+        parser.advance(&mut s, &data[split..]);
+        assert_eq!(
+            s.replies,
+            b"\x1b_Gi=7,p=3;OK\x1b\\\x1b_Gi=8,p=4;ENOENT:image\x1b\\"
+        );
+    }
+}
+
+#[test]
+fn invalid_delete_selectors_cannot_clear_images() {
+    let mut s = Screen::new(20, 5);
+    s.graphics(b"a=T,i=7,s=1,v=1,f=24,C=1;/wAA");
+    for bad in ["a=d,d=All", "a=d,d=", "a=delete,d=A"] {
+        s.graphics(bad.as_bytes());
+        assert_eq!(s.images.layers().count(), 1, "{bad}");
+    }
+}
+
+#[test]
+fn equal_depth_images_stack_by_id_across_virtual_and_direct_placements() {
+    let mut s = Screen::new(20, 5);
+    s.graphics(b"a=T,i=9,s=1,v=1,f=24,C=1;/wAA");
+    s.graphics(b"a=T,i=3,s=1,v=1,f=24,C=1;/wAA");
+    s.graphics(b"a=T,i=7,s=1,v=1,f=24,U=1,c=1,r=1;/wAA");
+    s.graphics(b"a=T,i=12,s=1,v=1,f=24,z=-1,C=1;/wAA");
+    crate::Parser::new().advance(&mut s, "\x1b[38;2;0;0;7m\u{10eeee}".as_bytes());
+    s.prepare_images();
+    let order: Vec<_> = s.images.placements.iter().map(|p| p.id).collect();
+    assert_eq!(order, [12, 3, 7, 9]);
+}
+
+#[test]
+fn single_axis_placement_preserves_cropped_aspect_ratio_and_cursor() {
+    let mut s = Screen::new(30, 10);
+    s.graphics(b"a=t,i=9,s=2,v=1,f=24;/wAAAP8A");
+    s.graphics(b"a=p,i=9,c=8");
+    let first = s.images.layers().next().unwrap();
+    assert_eq!((first.width, first.height), (80, 40));
+    assert_eq!((s.x, s.y), (8, 1));
+    s.graphics(b"a=p,i=9,r=2,x=1");
+    let second = s.images.layers().last().unwrap();
+    assert_eq!((second.width, second.height), (40, 40));
+    assert_eq!((s.x, s.y), (12, 2));
+    crate::zoom(64);
+    let first = s.images.layers().next().unwrap();
+    assert_eq!((first.width, first.height), (160, 80));
+    crate::zoom(32);
 }
