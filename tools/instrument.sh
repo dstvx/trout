@@ -19,6 +19,8 @@ coverage)
     tools=$(rustc +"$tc" --print sysroot)/lib/rustlib/$triple/bin
     export RUSTFLAGS="-Cinstrument-coverage -Zcoverage-options=branch" LLVM_PROFILE_FILE="$dir/%p-%m.profraw"
     cargo +"$tc" test --frozen --target "$triple" --all-features --lib --tests --message-format=json >"$dir/build.jsonl"
+    binary="$CARGO_TARGET_DIR/$triple/debug/trout"
+    bash tools/headless.sh --coverage "$binary" "$tc" "$triple"
     mapfile -t bins < <(python3 - "$dir/build.jsonl" <<'PY'
 import sys,json
 for m in map(json.loads,open(sys.argv[1])):
@@ -27,6 +29,7 @@ PY
 )
     "$tools/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/trout.profdata"
     args=("${bins[0]}" -instr-profile="$dir/trout.profdata" -ignore-filename-regex='(/.cargo/|/.rustup/|/rustc/|/tests/|/target/)')
+    args+=(-object "$binary")
     for bin in "${bins[@]:1}"; do args+=(-object "$bin"); done
     "$tools/llvm-cov" report "${args[@]}" -show-branch-summary | tee "$CARGO_TARGET_DIR/report.txt"
     "$tools/llvm-cov" export "${args[@]}" -summary-only >"$CARGO_TARGET_DIR/coverage.json"

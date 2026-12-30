@@ -22,6 +22,6 @@ def summarize(path):
 if __name__ == '__main__':
     report = summarize('target/instrument/coverage/coverage.json')
     print(json.dumps(report, indent=2))
-    for key, floor in [('lines',63),('branches',55),('parser_branches',75)]:
+    for key, floor in [('lines',80),('branches',62),('parser_branches',95)]:
         if report[key]['percent'] < floor:
             sys.exit(f'{key} below regression floor {floor}%')

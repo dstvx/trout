@@ -118,7 +118,9 @@ impl Run {
 #[test]
 #[ignore = "requires HarfBuzz and DejaVu Sans"]
 fn contextual_arabic() {
-    let bytes = std::fs::read("/usr/share/fonts/dejavu/DejaVuSans.ttf").unwrap();
+    let bytes = std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+        .or_else(|_| std::fs::read("/usr/share/fonts/dejavu/DejaVuSans.ttf"))
+        .unwrap();
     let f = Face::parse(&bytes, 0).unwrap();
     let mut cache = None;
     let run = Run::get(&mut cache, &f, ('س', 'a', false), "لام");

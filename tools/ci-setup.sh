@@ -10,6 +10,7 @@ case "$1" in
     miri) deps+=("${fonts[@]}") ;;
     *) exit 2 ;;
 esac
+if [[ $1 == coverage ]]; then deps+=(weston); fi
 apt-get update -qq
 apt-get install -y --no-install-recommends "${deps[@]}"
 tc=$RUST_VERSION
