@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Only collaborators can open pull requests. While the repository is private, an existing member can nominate someone with their permission.
+        Only collaborators can open pull requests. You can request access for yourself or nominate someone with their permission.
         The owner reviews each request and sends invitations separately.
   - type: input
     id: account
